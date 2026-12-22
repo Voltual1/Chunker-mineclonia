@@ -2,7 +2,7 @@ pub mod bedrock;
 pub mod checkpoint;
 pub mod java_mca;
 
-use jni::objects::{JByteArray, JClass, JLongArray, JObjectArray, JString};
+use jni::objects::{JByteArray, JClass, JString};
 use jni::sys::{jboolean, jint, jlong};
 use jni::JNIEnv;
 use log::{error, info};
@@ -304,7 +304,7 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockSc
 /// 根据前缀提取键值对列表（序列化为交替的 byte 数组矩阵）
 #[no_mangle]
 pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGetByPrefix(
-    env: JNIEnv,
+    mut |env: JNIEnv,
     _class: JClass,
     db_handle: jlong,
     prefix: JByteArray,
