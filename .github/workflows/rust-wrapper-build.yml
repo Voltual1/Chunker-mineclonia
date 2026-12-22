@@ -1,0 +1,53 @@
+name: Rust-Wrapper-Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust & Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust-wrapper/target/
+            tools/.cargo/
+            tools/.rustup/
+          key: ${{ runner.os }}-rust-wrapper-ndk-${{ hashFiles('rust-wrapper/Cargo.lock', 'rust-wrapper/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-wrapper-ndk-
+
+      - name: Build rust-wrapper Targets
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          chmod +x ./build-rust-wrapper.sh
+          ./build-rust-wrapper.sh
+
+      - name: Upload arm64-v8a Shared Library
+        uses: actions/upload-artifact@v4
+        with:
+          name: librust_wrapper-arm64-v8a
+          path: android/src/main/jniLibs/arm64-v8a/librust_wrapper.so
+
+      - name: Upload armeabi-v7a Shared Library
+        uses: actions/upload-artifact@v4
+        with:
+          name: librust_wrapper-armeabi-v7a
+          path: android/src/main/jniLibs/armeabi-v7a/librust_wrapper.so
