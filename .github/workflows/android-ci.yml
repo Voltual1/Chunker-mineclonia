@@ -56,14 +56,21 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            rust/target/
+            mcl-rust/target/
+            rust-wrapper/target/
             tools/.cargo/
             tools/.rustup/
           key: ${{ runner.os }}-rust-ndk-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
-            ${{ runner.os }}-rust-ndk-          
+            ${{ runner.os }}-rust-ndk-
+            
+      - name: Run Rust Wrapper Build Script
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          ./build-rust-wrapper.sh          
 
-      - name: Run Rust Build Script
+      - name: Run Mcl-Rust Build Script
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }} # 隐式注入 GitHub Runner 自带的 NDK
         run: |
