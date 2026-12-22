@@ -42,6 +42,8 @@ echo "Using NDK at: $ANDROID_NDK_HOME"
 echo "=== 3. Building rust-wrapper JNI Shared Library ==="
 cd rust-wrapper
 
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
+
 # --- 编译 arm64-v8a ---
 echo "Building librust_wrapper.so for arm64-v8a..."
 cargo ndk -t arm64-v8a --platform 30 build --lib --release
