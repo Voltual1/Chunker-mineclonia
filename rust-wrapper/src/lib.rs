@@ -30,7 +30,7 @@ pub extern "system" fn JNI_OnLoad(_vm: jni::JavaVM, _reserved: *mut std::ffi::c_
             .with_max_level(log::LevelFilter::Info)
             .with_tag("RustWrapper"),
     );
-    info!("Chunker rust-wrapper JNI Bridge Loaded");
+    info!("Chunker rust-wrapper JNI Bridge Loaded (bedrock-crustaceans/leveldb)");
     jni::sys::JNI_VERSION_1_6
 }
 
@@ -165,12 +165,30 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockPu
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockCompactAll(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jboolean {
+    let map = BEDROCK_ENGINES.lock().unwrap();
+    if let Some(engine) = map.get(&handle) {
+        if engine.compact_all().is_ok() {
+            return jni::sys::JNI_TRUE;
+        }
+    }
+    jni::sys::JNI_FALSE
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_closeBedrockDb(
     _env: JNIEnv,
     _class: JClass,
     handle: jlong,
 ) {
-    BEDROCK_ENGINES.lock().unwrap().remove(&handle);
+    let mut map = BEDROCK_ENGINES.lock().unwrap();
+    if let Some(engine) = map.remove(&handle) {
+        let _ = engine.close();
+    }
 }
 
 // =========================================================================

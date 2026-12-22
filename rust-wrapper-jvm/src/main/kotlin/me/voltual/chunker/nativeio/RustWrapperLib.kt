@@ -26,6 +26,9 @@ object RustWrapperLib {
     external fun bedrockPut(handle: Long, key: ByteArray, value: ByteArray): Boolean
 
     @JvmStatic
+    external fun bedrockCompactAll(handle: Long): Boolean
+
+    @JvmStatic
     external fun closeBedrockDb(handle: Long)
 
     // Java MCA API
