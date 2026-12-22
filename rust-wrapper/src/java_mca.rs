@@ -25,6 +25,49 @@ impl JavaMcaEngine {
         self.region_dir.join(format!("r.{}.{}.mca", rx, rz))
     }
 
+    /// 扫描指定的 .mca 文件，快速获取其包含的所有有效 Chunk 列表 (chunk_x, chunk_z)
+    pub fn list_chunks_in_mca(&self, mca_path: &Path) -> Result<Vec<(i32, i32)>, String> {
+        if !mca_path.exists() {
+            return Ok(Vec::new());
+        }
+
+        let file_name = mca_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| "Invalid MCA file name".to_string())?;
+
+        let parts: Vec<&str> = file_name.split('.').collect();
+        if parts.len() < 4 || parts[0] != "r" || parts[3] != "mca" {
+            return Ok(Vec::new());
+        }
+
+        let rx: i32 = parts[1].parse().map_err(|e| format!("Invalid region X: {}", e))?;
+        let rz: i32 = parts[2].parse().map_err(|e| format!("Invalid region Z: {}", e))?;
+
+        let mut file = File::open(mca_path).map_err(|e| e.to_string())?;
+        let mut header = [0u8; 4096];
+        if file.read_exact(&mut header).is_err() {
+            return Ok(Vec::new());
+        }
+
+        let mut chunks = Vec::new();
+        for cz in 0..32 {
+            for cx in 0..32 {
+                let idx = ((cx + cz * 32) * 4) as usize;
+                let offset = ((header[idx] as u32) << 16)
+                    | ((header[idx + 1] as u32) << 8)
+                    | (header[idx + 2] as u32);
+                let sector_count = header[idx + 3];
+
+                if offset != 0 && sector_count != 0 {
+                    chunks.push(((rx << 5) + cx, (rz << 5) + cz));
+                }
+            }
+        }
+
+        Ok(chunks)
+    }
+
     /// 读取并解压单个 Chunk 的原始 NBT 字节
     pub fn read_chunk_nbt(&self, chunk_x: i32, chunk_z: i32) -> Result<Option<Vec<u8>>, String> {
         let path = self.region_file_path(chunk_x, chunk_z);
@@ -71,10 +114,9 @@ impl JavaMcaEngine {
         Ok(Some(decompressed))
     }
 
-    /// 压缩并追加写入单个 Chunk 的 NBT 字节到 .mca 文件（4KB 扇区对齐）
+    /// 压缩并写入单个 Chunk 的 NBT 字节，使用标准的扇区对齐更新逻辑
     pub fn write_chunk_nbt(&self, chunk_x: i32, chunk_z: i32, nbt_bytes: &[u8]) -> Result<(), String> {
         let path = self.region_file_path(chunk_x, chunk_z);
-        let is_new = !path.exists();
 
         let mut file = OpenOptions::new()
             .read(true)
@@ -83,10 +125,11 @@ impl JavaMcaEngine {
             .open(&path)
             .map_err(|e| format!("Failed to open mca for write {:?}: {}", path, e))?;
 
-        if is_new {
-            // 初始化 8KB 文件头 (4KB 位置表 + 4KB 时间戳表)
-            let empty_header = vec![0u8; 8192];
-            file.write_all(&empty_header).map_err(|e| e.to_string())?;
+        let file_len = file.metadata().map_err(|e| e.to_string())?.len();
+        if file_len < 8192 {
+            file.set_len(8192).map_err(|e| e.to_string())?;
+            file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+            file.write_all(&vec![0u8; 8192]).map_err(|e| e.to_string())?;
         }
 
         // Zlib 压缩
@@ -94,31 +137,63 @@ impl JavaMcaEngine {
         encoder.write_all(nbt_bytes).map_err(|e| e.to_string())?;
         let compressed = encoder.finish().map_err(|e| e.to_string())?;
 
-        let payload_len = compressed.len() + 1; // +1 byte for compression type
-        let total_len = 4 + payload_len;
-        let sectors_needed = ((total_len + 4095) / 4096) as u8;
+        let payload_len = compressed.len() + 1; // +1 byte 代表压缩算法 (2 = Zlib)
+        let total_len = 4 + payload_len; // 4 bytes 长度头 + payload
+        let sectors_needed = ((total_len + 4095) / 4096) as usize;
 
-        // 追加到文件末尾并对齐 4KB
-        let file_len = file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
-        let sector_offset = (file_len / 4096) as u32;
+        // 读取现有的 4096 字节位置表
+        file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        let mut loc_table = [0u8; 4096];
+        file.read_exact(&mut loc_table).map_err(|e| e.to_string())?;
 
+        let chunk_index = (((chunk_x & 31) + (chunk_z & 31) * 32) * 4) as usize;
+        let old_sector_offset = (((loc_table[chunk_index] as usize) << 16)
+            | ((loc_table[chunk_index + 1] as usize) << 8)
+            | (loc_table[chunk_index + 2] as usize)) as usize;
+        let old_sector_count = loc_table[chunk_index + 3] as usize;
+
+        // 寻找满足 sectors_needed 的扇区偏移
+        let write_sector = if old_sector_count >= sectors_needed && old_sector_offset >= 2 {
+            // 原有扇区空间足够，原地复用
+            old_sector_offset
+        } else {
+            // 在文件末尾按 4KB 对齐追加
+            let cur_file_len = file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
+            let mut sec = (cur_file_len / 4096) as usize;
+            if sec < 2 {
+                sec = 2;
+            }
+            sec
+        };
+
+        // 写入 Chunk 数据
+        file.seek(SeekFrom::Start((write_sector * 4096) as u64)).map_err(|e| e.to_string())?;
         file.write_u32::<BigEndian>(payload_len as u32).map_err(|e| e.to_string())?;
-        file.write_u8(2).map_err(|e| e.to_string())?; // 2 = Zlib
+        file.write_u8(2).map_err(|e| e.to_string())?;
         file.write_all(&compressed).map_err(|e| e.to_string())?;
 
-        let padding = (sectors_needed as usize * 4096) - total_len;
+        // 填充 4KB 扇区对齐空白
+        let padding = (sectors_needed * 4096) - total_len;
         if padding > 0 {
-            let pad_bytes = vec![0u8; padding];
-            file.write_all(&pad_bytes).map_err(|e| e.to_string())?;
+            file.write_all(&vec![0u8; padding]).map_err(|e| e.to_string())?;
         }
 
         // 更新位置表
-        let index = (((chunk_x & 31) + (chunk_z & 31) * 32) * 4) as u64;
-        file.seek(SeekFrom::Start(index)).map_err(|e| e.to_string())?;
-        file.write_u8(((sector_offset >> 16) & 0xFF) as u8).map_err(|e| e.to_string())?;
-        file.write_u8(((sector_offset >> 8) & 0xFF) as u8).map_err(|e| e.to_string())?;
-        file.write_u8((sector_offset & 0xFF) as u8).map_err(|e| e.to_string())?;
-        file.write_u8(sectors_needed).map_err(|e| e.to_string())?;
+        loc_table[chunk_index] = ((write_sector >> 16) & 0xFF) as u8;
+        loc_table[chunk_index + 1] = ((write_sector >> 8) & 0xFF) as u8;
+        loc_table[chunk_index + 2] = (write_sector & 0xFF) as u8;
+        loc_table[chunk_index + 3] = sectors_needed as u8;
+
+        file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+        file.write_all(&loc_table).map_err(|e| e.to_string())?;
+
+        // 更新时间戳表
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as u32)
+            .unwrap_or(0);
+        file.seek(SeekFrom::Start(4096 + chunk_index as u64)).map_err(|e| e.to_string())?;
+        file.write_u32::<BigEndian>(timestamp).map_err(|e| e.to_string())?;
 
         Ok(())
     }

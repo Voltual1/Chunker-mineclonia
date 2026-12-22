@@ -8,6 +8,8 @@ use std::num::NonZeroU8;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::checkpoint::CheckpointManager;
+
 /// Bedrock 专用的 Raw Deflate 压缩器 (ID = 4)
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BedrockRawDeflateCompressor;
@@ -91,6 +93,89 @@ impl BedrockDbEngine {
         self.db
             .write(batch, false)
             .map_err(|e| format!("LevelDB write batch failed: {}", e))
+    }
+
+    /// 一次性原子写入单个 Column 的全部数据，并自动记录断点完成标记
+    pub fn write_column_atomic(
+        &self,
+        dimension: i32,
+        chunk_x: i32,
+        chunk_z: i32,
+        entries: &[(Vec<u8>, Vec<u8>)],
+        checkpoint: Option<&mut CheckpointManager>,
+    ) -> Result<(), String> {
+        self.write_batch(entries)?;
+        if let Some(cp) = checkpoint {
+            cp.mark_completed(dimension, chunk_x, chunk_z)?;
+        }
+        Ok(())
+    }
+
+    /// 扫描数据库中所有包含版本键 (0x2C / 0x76) 的列坐标
+    /// 返回值：每个 Chunk 编码为一个 (dimension_id, chunk_x, chunk_z) 元组
+    pub fn scan_column_versions(&self) -> Result<Vec<(i32, i32, i32)>, String> {
+        let mut result = Vec::new();
+        let iter = self.db.new_iter().map_err(|e| e.to_string())?;
+
+        for entry in iter.entries() {
+            let (key, _) = entry.map_err(|e| e.to_string())?;
+            let len = key.len();
+            if len != 9 && len != 13 {
+                continue;
+            }
+
+            // 过滤已知非 chunk 前缀
+            if key.starts_with(b"map_")
+                || key.starts_with(b"actorprefix")
+                || key.starts_with(b"digp")
+                || key == b"~local_player"
+            {
+                continue;
+            }
+
+            let type_byte = key[len - 1];
+            // 0x2C (44) = Version, 0x76 (118) = Legacy Version
+            if type_byte != 44 && type_byte != 118 {
+                continue;
+            }
+
+            // 读取坐标
+            let x = i32::from_le_bytes(key[0..4].try_into().unwrap());
+            let z = i32::from_le_bytes(key[4..8].try_into().unwrap());
+            let dimension = if len == 13 {
+                i32::from_le_bytes(key[8..12].try_into().unwrap())
+            } else {
+                0 // Overworld
+            };
+
+            result.push((dimension, x, z));
+        }
+
+        Ok(result)
+    }
+
+    /// 根据前缀提取键值对列表（例如提取所有 "map_" 开头的地图 NBT）
+    pub fn get_by_prefix(&self, prefix: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        let mut results = Vec::new();
+        let mut iter = self.db.new_iter().map_err(|e| e.to_string())?;
+        iter.seek(prefix);
+
+        while iter.valid() {
+            if let Some(key) = iter.key() {
+                if !key.starts_with(prefix) {
+                    break;
+                }
+                if let Some(val) = iter.value() {
+                    results.push((key.to_vec(), val.to_vec()));
+                }
+            } else {
+                break;
+            }
+            iter.next();
+        }
+
+        iter.status().map_err(|e| e.to_string())?;
+        Ok(results)
     }
 
     /// 触发全库压缩整理

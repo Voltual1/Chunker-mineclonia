@@ -93,6 +93,17 @@ impl CheckpointManager {
         Ok(())
     }
 
+    /// 清除断点文件并释放
+    pub fn clear(mut self) -> Result<(), String> {
+        drop(self.writer.take());
+        if self.log_path.exists() {
+            std::fs::remove_file(&self.log_path)
+                .map_err(|e| format!("Failed to delete checkpoint file: {}", e))?;
+        }
+        self.completed.clear();
+        Ok(())
+    }
+
     /// 获取已完成 Chunk 数量
     pub fn completed_count(&self) -> usize {
         self.completed.len()

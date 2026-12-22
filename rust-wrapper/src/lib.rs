@@ -2,12 +2,13 @@ pub mod bedrock;
 pub mod checkpoint;
 pub mod java_mca;
 
-use jni::objects::{JByteArray, JClass, JString};
+use jni::objects::{JByteArray, JClass, JLongArray, JObjectArray, JString};
 use jni::sys::{jboolean, jint, jlong};
 use jni::JNIEnv;
 use log::{error, info};
 use once_cell::sync::Lazy;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 
@@ -99,6 +100,23 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_markChunk
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_clearCheckpoint(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jboolean {
+    let mut map = CHECKPOINTS.lock().unwrap();
+    if let Some(mgr) = map.remove(&handle) {
+        return if mgr.clear().is_ok() {
+            jni::sys::JNI_TRUE
+        } else {
+            jni::sys::JNI_FALSE
+        };
+    }
+    jni::sys::JNI_FALSE
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_closeCheckpoint(
     _env: JNIEnv,
     _class: JClass,
@@ -165,6 +183,171 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockPu
 }
 
 #[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGet(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    key: JByteArray,
+) -> jni::sys::jbyteArray {
+    let k = match env.convert_byte_array(&key) {
+        Ok(v) => v,
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    let map = BEDROCK_ENGINES.lock().unwrap();
+    if let Some(engine) = map.get(&handle) {
+        if let Ok(Some(val)) = engine.get(&k) {
+            if let Ok(arr) = env.byte_array_from_slice(&val) {
+                return arr.into_raw();
+            }
+        }
+    }
+    std::ptr::null_mut()
+}
+
+/// 一次性写入一个 Column 的全部 Key-Value 并在成功后原子记入 Checkpoint
+/// payload 格式：[key1_len(4), key1, val1_len(4), val1, key2_len(4), ...]
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockWriteColumnBatch(
+    env: JNIEnv,
+    _class: JClass,
+    db_handle: jlong,
+    checkpoint_handle: jlong,
+    dimension: jint,
+    chunk_x: jint,
+    chunk_z: jint,
+    batch_payload: JByteArray,
+) -> jboolean {
+    let raw = match env.convert_byte_array(&batch_payload) {
+        Ok(v) => v,
+        Err(_) => return jni::sys::JNI_FALSE,
+    };
+
+    // 解析连续的 key-value 数据流
+    let mut entries = Vec::new();
+    let mut cursor = 0;
+    while cursor + 4 <= raw.len() {
+        let k_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        if cursor + k_len > raw.len() {
+            break;
+        }
+        let k = raw[cursor..cursor + k_len].to_vec();
+        cursor += k_len;
+
+        if cursor + 4 > raw.len() {
+            break;
+        }
+        let v_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        if cursor + v_len > raw.len() {
+            break;
+        }
+        let v = raw[cursor..cursor + v_len].to_vec();
+        cursor += v_len;
+
+        entries.push((k, v));
+    }
+
+    let db_map = BEDROCK_ENGINES.lock().unwrap();
+    let Some(engine) = db_map.get(&db_handle) else {
+        return jni::sys::JNI_FALSE;
+    };
+
+    let mut cp_map = CHECKPOINTS.lock().unwrap();
+    let cp_opt = cp_map.get_mut(&checkpoint_handle);
+
+    match engine.write_column_atomic(dimension, chunk_x, chunk_z, &entries, cp_opt) {
+        Ok(_) => jni::sys::JNI_TRUE,
+        Err(e) => {
+            error!("bedrockWriteColumnBatch failed: {}", e);
+            jni::sys::JNI_FALSE
+        }
+    }
+}
+
+/// 扫描库中包含版本键的所有 Chunk 坐标，返回长整型数组：高 32 位 chunk_x，低 32 位 chunk_z
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockScanColumnVersions(
+    env: JNIEnv,
+    _class: JClass,
+    db_handle: jlong,
+    dimension_filter: jint,
+) -> jni::sys::jlongArray {
+    let db_map = BEDROCK_ENGINES.lock().unwrap();
+    let Some(engine) = db_map.get(&db_handle) else {
+        return std::ptr::null_mut();
+    };
+
+    match engine.scan_column_versions() {
+        Ok(chunks) => {
+            let packed: Vec<i64> = chunks
+                .into_iter()
+                .filter(|&(dim, _, _)| dim == dimension_filter)
+                .map(|(_, x, z)| ((x as i64) << 32) | ((z as i64) & 0xFFFFFFFF))
+                .collect();
+
+            if let Ok(arr) = env.new_long_array(packed.len() as i32) {
+                if env.set_long_array_region(&arr, 0, &packed).is_ok() {
+                    return arr.into_raw();
+                }
+            }
+            std::ptr::null_mut()
+        }
+        Err(e) => {
+            error!("bedrockScanColumnVersions failed: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// 根据前缀提取键值对列表（序列化为交替的 byte 数组矩阵）
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGetByPrefix(
+    env: JNIEnv,
+    _class: JClass,
+    db_handle: jlong,
+    prefix: JByteArray,
+) -> jni::sys::jobjectArray {
+    let p = match env.convert_byte_array(&prefix) {
+        Ok(v) => v,
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    let db_map = BEDROCK_ENGINES.lock().unwrap();
+    let Some(engine) = db_map.get(&db_handle) else {
+        return std::ptr::null_mut();
+    };
+
+    match engine.get_by_prefix(&p) {
+        Ok(kvs) => {
+            let byte_array_class = match env.find_class("[B") {
+                Ok(c) => c,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            let count = (kvs.len() * 2) as i32;
+            let obj_array = match env.new_object_array(count, byte_array_class, JByteArray::default()) {
+                Ok(a) => a,
+                Err(_) => return std::ptr::null_mut(),
+            };
+
+            for (idx, (k, v)) in kvs.into_iter().enumerate() {
+                let k_arr = env.byte_array_from_slice(&k).unwrap();
+                let v_arr = env.byte_array_from_slice(&v).unwrap();
+                let _ = env.set_object_array_element(&obj_array, (idx * 2) as i32, k_arr);
+                let _ = env.set_object_array_element(&obj_array, (idx * 2 + 1) as i32, v_arr);
+            }
+
+            obj_array.into_raw()
+        }
+        Err(e) => {
+            error!("bedrockGetByPrefix failed: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockCompactAll(
     _env: JNIEnv,
     _class: JClass,
@@ -217,6 +400,63 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_openJavaM
             -1
         }
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_mcaListChunks(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    mca_path: JString,
+) -> jni::sys::jlongArray {
+    let path_str: String = match env.get_string(&mca_path) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+
+    let map = JAVA_MCA_ENGINES.lock().unwrap();
+    let Some(engine) = map.get(&handle) else {
+        return std::ptr::null_mut();
+    };
+
+    match engine.list_chunks_in_mca(Path::new(&path_str)) {
+        Ok(chunks) => {
+            let packed: Vec<i64> = chunks
+                .into_iter()
+                .map(|(x, z)| ((x as i64) << 32) | ((z as i64) & 0xFFFFFFFF))
+                .collect();
+
+            if let Ok(arr) = env.new_long_array(packed.len() as i32) {
+                if env.set_long_array_region(&arr, 0, &packed).is_ok() {
+                    return arr.into_raw();
+                }
+            }
+            std::ptr::null_mut()
+        }
+        Err(e) => {
+            error!("mcaListChunks failed: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_javaReadChunkNbt(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    chunk_x: jint,
+    chunk_z: jint,
+) -> jni::sys::jbyteArray {
+    let map = JAVA_MCA_ENGINES.lock().unwrap();
+    if let Some(engine) = map.get(&handle) {
+        if let Ok(Some(nbt)) = engine.read_chunk_nbt(chunk_x, chunk_z) {
+            if let Ok(arr) = env.byte_array_from_slice(&nbt) {
+                return arr.into_raw();
+            }
+        }
+    }
+    std::ptr::null_mut()
 }
 
 #[no_mangle]
