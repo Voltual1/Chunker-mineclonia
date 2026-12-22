@@ -60,5 +60,6 @@ Vector-Breakthrough 选择了更艰难但更彻底的底层重构道路。直接
 - [rust-keylock/rust-keylock-android](https://github.com/rust-keylock/rust-keylock-android)
 - [termux/termux-app](https://github.com/termux/termux-app)
 - [wolpi/prim-ftpd](https://github.com/wolpi/prim-ftpd)
+- [Fancyflame/leveldb-mcpe](https://github.com/Fancyflame/leveldb-mcpe)
 
 > 💡 如果您发现了应该鸣谢但此处并未列出的项目，欢迎随时提交 Pull Request 提醒我们！

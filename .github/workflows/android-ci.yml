@@ -67,7 +67,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }} # 隐式注入 GitHub Runner 自带的 NDK
         run: |
-          ./buildall.sh
+          ./build-mcl-rust.sh
 
       - name: Build with Gradle
         run: ./gradlew assembleDebug

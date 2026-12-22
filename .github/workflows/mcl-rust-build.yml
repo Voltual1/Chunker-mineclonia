@@ -27,7 +27,7 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-            rust/target/
+            mcl-rust/target/
             tools/.cargo/
             tools/.rustup/
           key: ${{ runner.os }}-rust-ndk-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
@@ -35,18 +35,18 @@ jobs:
             ${{ runner.os }}-rust-ndk-
 
       - name: Build Targets
-        run: bash ./buildall.sh
+        run: bash ./build-mcl-rust.sh
 
       # 上传 Linux x86_64
       - name: Upload x86_64 Executable
         uses: actions/upload-artifact@v4
         with:
           name: mc2mt-cli-linux-x64
-          path: rust/target/release/mc2mt-cli
+          path: mcl-rust/target/release/mc2mt-cli
 
       # 上传能在 Termux 原生直接免 root 运行的 Bionic 原生 Aarch64 独立程序
       - name: Upload Termux Aarch64 Executable
         uses: actions/upload-artifact@v4
         with:
           name: mc2mt-cli-termux-aarch64
-          path: rust/target/aarch64-linux-android/release/mc2mt-cli
+          path: mcl-rust/target/aarch64-linux-android/release/mc2mt-cli
