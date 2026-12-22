@@ -43,7 +43,7 @@ fi
 echo "Using NDK at: $ANDROID_NDK_HOME"
 
 echo "=== 3. Building Rust JNI Shared Library ==="
-cd rust
+cd mcl-rust
 
 # --- 编译 arm64-v8a ---
 echo "Building for arm64-v8a..."
