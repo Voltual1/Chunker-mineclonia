@@ -7,6 +7,7 @@ import com.hivemc.chunker.conversion.encoding.bedrock.base.BedrockReaderWriter;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.BedrockResolvers;
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBChunkType;
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBKey;
+import com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter;
 import com.hivemc.chunker.conversion.handlers.LevelConversionHandler;
 import com.hivemc.chunker.conversion.handlers.WorldConversionHandler;
 import com.hivemc.chunker.conversion.intermediate.column.biome.ChunkerBiome;
@@ -30,6 +31,7 @@ import com.hivemc.chunker.scheduling.task.TaskWeight;
 import it.unimi.dsi.fastutil.bytes.Byte2ObjectAVLTreeMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
+import me.voltual.chunker.nativeio.RustWrapperLib;
 import org.iq80.leveldb.*;
 import org.iq80.leveldb.impl.Iq80DBFactory;
 import org.iq80.leveldb.table.BloomFilterPolicy;
@@ -131,8 +133,28 @@ public class BedrockLevelReader implements LevelReader, BedrockReaderWriter {
         Task<Map<Dimension, Map<RegionCoordPair, Set<ChunkCoordPair>>>> usedRegions = Task.async("Collecting Used Regions", TaskWeight.MEDIUM, () -> {
             // Create a lookup for each dimension and region present
             Map<Dimension, Map<RegionCoordPair, Set<ChunkCoordPair>>> dimensionLookup = new HashMap<>();
-            // Scan the database for valid chunks
             DimensionRegistry dimensionRegistry = converter.getDimensionRegistry();
+
+            if (database instanceof RustLevelDBAdapter rustDb) {
+                long dbHandle = rustDb.getHandle();
+                for (Dimension dimension : dimensionRegistry.getDimensions()) {
+                    long[] packed = RustWrapperLib.bedrockScanColumnVersions(dbHandle, dimension.getBedrockID());
+                    if (packed == null || packed.length == 0) continue;
+
+                    Map<RegionCoordPair, Set<ChunkCoordPair>> regionLookup = dimensionLookup.computeIfAbsent(dimension, (ignored) -> new Object2ObjectOpenHashMap<>());
+                    for (long val : packed) {
+                        int x = (int) (val >> 32);
+                        int z = (int) val;
+                        ChunkCoordPair chunkCoordPair = new ChunkCoordPair(x, z);
+                        RegionCoordPair regionCoordPair = chunkCoordPair.getRegion();
+                        Set<ChunkCoordPair> columns = regionLookup.computeIfAbsent(regionCoordPair, (ignored) -> new ObjectOpenHashSet<>());
+                        columns.add(chunkCoordPair);
+                    }
+                }
+                return dimensionLookup;
+            }
+
+            // Scan the database for valid chunks
             try (DBIterator iterator = database.iterator()) {
                 while (iterator.hasNext()) {
                     Map.Entry<byte[], byte[]> entry = iterator.next();
@@ -485,25 +507,42 @@ public class BedrockLevelReader implements LevelReader, BedrockReaderWriter {
         if (converter.shouldProcessMaps()) {
             List<Task<ChunkerMap>> tasks = new ArrayList<>();
 
-            // Iterate through the database for maps
-            try (DBIterator iterator = database.iterator()) {
-                iterator.seek(LevelDBKey.MAP_PREFIX); // Skip to the key
+            if (database instanceof RustLevelDBAdapter rustDb) {
+                byte[][] kvs = RustWrapperLib.bedrockGetByPrefix(rustDb.getHandle(), LevelDBKey.MAP_PREFIX);
+                if (kvs != null) {
+                    for (int i = 0; i + 1 < kvs.length; i += 2) {
+                        byte[] key = kvs[i];
+                        byte[] val = kvs[i + 1];
+                        try {
+                            String suffix = LevelDBKey.extractSuffix(key, LevelDBKey.MAP_PREFIX);
+                            long mapID = Long.parseLong(suffix);
+                            tasks.add(Task.async("Parsing map", TaskWeight.NORMAL, () -> parseMap(mapID, val)));
+                        } catch (Exception e) {
+                            converter.logNonFatalException(e);
+                        }
+                    }
+                }
+            } else {
+                // Iterate through the database for maps
+                try (DBIterator iterator = database.iterator()) {
+                    iterator.seek(LevelDBKey.MAP_PREFIX); // Skip to the key
 
-                while (iterator.hasNext()) {
-                    Map.Entry<byte[], byte[]> entry = iterator.next();
+                    while (iterator.hasNext()) {
+                        Map.Entry<byte[], byte[]> entry = iterator.next();
 
-                    // Ensure it starts with the map key
-                    if (!LevelDBKey.startsWith(entry.getKey(), LevelDBKey.MAP_PREFIX)) continue;
+                        // Ensure it starts with the map key
+                        if (!LevelDBKey.startsWith(entry.getKey(), LevelDBKey.MAP_PREFIX)) continue;
 
-                    // Attempt to parse the mapID from the key
-                    try {
-                        String suffix = LevelDBKey.extractSuffix(entry.getKey(), LevelDBKey.MAP_PREFIX);
-                        long mapID = Long.parseLong(suffix);
+                        // Attempt to parse the mapID from the key
+                        try {
+                            String suffix = LevelDBKey.extractSuffix(entry.getKey(), LevelDBKey.MAP_PREFIX);
+                            long mapID = Long.parseLong(suffix);
 
-                        // Create the read task
-                        tasks.add(Task.async("Parsing map", TaskWeight.NORMAL, () -> parseMap(mapID, entry.getValue())));
-                    } catch (Exception e) {
-                        converter.logNonFatalException(e);
+                            // Create the read task
+                            tasks.add(Task.async("Parsing map", TaskWeight.NORMAL, () -> parseMap(mapID, entry.getValue())));
+                        } catch (Exception e) {
+                            converter.logNonFatalException(e);
+                        }
                     }
                 }
             }
