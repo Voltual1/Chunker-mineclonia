@@ -36,6 +36,7 @@ include(":android")
 include(":terminal-emulator")
 include(":terminal-view")
 include("cli"/*, "app"*/)
+include(":rust-wrapper-jvm")
 
 include(":converter")
 include(":MinecloniaDecoder")
