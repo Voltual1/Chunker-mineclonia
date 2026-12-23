@@ -2,26 +2,24 @@ package com.hivemc.chunker.conversion.encoding.java.base.reader.util;
 
 import com.hivemc.chunker.conversion.encoding.base.Converter;
 import com.hivemc.chunker.conversion.intermediate.column.chunk.ChunkCoordPair;
-import com.hivemc.chunker.nbt.io.Reader;
 import com.hivemc.chunker.nbt.tags.Tag;
 import com.hivemc.chunker.nbt.tags.collection.CompoundTag;
 import com.hivemc.chunker.scheduling.task.Task;
 import com.hivemc.chunker.scheduling.task.TaskWeight;
+import me.voltual.chunker.nativeio.RustWrapperLib;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.file.Files;
 
 /**
- * Utility for reading Java .mca files.
+ * Utility for reading Java .mca files backed by rust-wrapper JavaMcaEngine.
  */
 public class MCAReader implements AutoCloseable {
     private final Converter converter;
+    private final File file;
     private final File folder;
-    private final RandomAccessFile randomAccessFile;
-    private final Reader reader;
+    private long handle;
 
     /**
      * Create a new MCAReader (must be closed after).
@@ -31,10 +29,16 @@ public class MCAReader implements AutoCloseable {
      * @throws FileNotFoundException if the file wasn't present.
      */
     public MCAReader(Converter converter, File file) throws FileNotFoundException {
+        if (!file.exists()) {
+            throw new FileNotFoundException(file.getAbsolutePath());
+        }
         this.converter = converter;
-        folder = file.getParentFile();
-        randomAccessFile = new RandomAccessFile(file, "r");
-        reader = Reader.toJavaReader(randomAccessFile);
+        this.file = file;
+        this.folder = file.getParentFile();
+        this.handle = RustWrapperLib.openJavaMca(folder.getAbsolutePath());
+        if (this.handle <= 0) {
+            throw new FileNotFoundException("Failed to open Java MCA via RustWrapperLib: " + folder.getAbsolutePath());
+        }
     }
 
     /**
@@ -45,63 +49,33 @@ public class MCAReader implements AutoCloseable {
      */
     public int[] readOffsetTable() throws IOException {
         int[] offsets = new int[1024];
+        if (handle <= 0) return offsets;
 
-        // Read into temporary buffer
-        byte[] temp = new byte[4096];
-        reader.readBytes(temp);
-
-        // Read the header which contains the chunk offsets
-        for (int i = 0; i < 1024; i++) {
-            int tempIndex = i << 2;
-            int offset = ((temp[tempIndex] & 0xFF) << 16) |
-                    ((temp[tempIndex + 1] & 0xFF) << 8) |
-                    (temp[tempIndex + 2] & 0xFF);
-            // Skip sector count byte (unused, we can validate without it)
-
-            // Only record the offset if it's more than 0, the first 4096 is the header, so it's invalid to be there
-            if (offset > 0) {
-                offsets[i] = offset;
+        long[] chunks = RustWrapperLib.mcaListChunks(handle, file.getAbsolutePath());
+        if (chunks != null) {
+            for (long packed : chunks) {
+                int cx = (int) (packed >> 32);
+                int cz = (int) packed;
+                int index = (cx & 31) + ((cz & 31) << 5);
+                offsets[index] = 1;
             }
         }
-
         return offsets;
     }
 
     /**
      * Read a column at an offset.
      *
-     * @param columnCoordPair the global position being read at the offset (used for oversized chunks).
-     * @param offset          the offset to read at.
-     * @return the task which is reading and decompressing the chunk.
+     * @param columnCoordPair the global position being read at the offset.
+     * @param offset          the offset to read at (unused by Rust engine).
+     * @return the task which is reading and decoding the chunk.
      * @throws IOException if it failed to read the .mca file.
      */
     public Task<CompoundTag> readColumn(ChunkCoordPair columnCoordPair, int offset) throws IOException {
-        // Seek to the location of the column (4096 sized chunks)
-        randomAccessFile.seek(offset * 4096L);
-
-        int chunkLength = reader.readInt() - 1; // Minus 1 as it includes compression type
-
-        // Check compression type
-        byte rawType = reader.readByte();
-        byte compressionType = (byte) (rawType & ~0x80);
-
-        byte[] compressedColumn;
-        // Check for oversized chunks (external files)
-        if ((rawType & 0x80) != 0) {
-            // Read the external file
-            File file = new File(folder, "c." + columnCoordPair.chunkX() + "." + columnCoordPair.chunkZ() + ".mcc");
-            compressedColumn = Files.readAllBytes(file.toPath());
-        } else {
-            // Read bytes for later processing
-            compressedColumn = new byte[chunkLength];
-            reader.readBytes(compressedColumn);
-        }
-
-        // Make a task to do the decompression, this is allowed async as we don't need to do any more sync operations
         return Task.async(
                 "Decompressing column data",
                 TaskWeight.HIGH,
-                () -> decompressColumn(columnCoordPair, compressionType, compressedColumn)
+                () -> readColumnSync(columnCoordPair, offset)
         );
     }
 
@@ -114,55 +88,22 @@ public class MCAReader implements AutoCloseable {
      * @throws IOException if it failed to read or decompress the column.
      */
     public CompoundTag readColumnSync(ChunkCoordPair columnCoordPair, int offset) throws IOException {
-        randomAccessFile.seek(offset * 4096L);
-
-        int chunkLength = reader.readInt() - 1;
-
-        byte rawType = reader.readByte();
-        byte compressionType = (byte) (rawType & ~0x80);
-
-        byte[] compressedColumn;
-        if ((rawType & 0x80) != 0) {
-            File file = new File(folder, "c." + columnCoordPair.chunkX() + "." + columnCoordPair.chunkZ() + ".mcc");
-            compressedColumn = Files.readAllBytes(file.toPath());
-        } else {
-            compressedColumn = new byte[chunkLength];
-            reader.readBytes(compressedColumn);
-        }
-
-        return decompressColumn(columnCoordPair, compressionType, compressedColumn);
-    }
-
-    /**
-     * Decompress a column.
-     *
-     * @param chunkCoordPair   the co-ordinates of the chunk being decompressed (used for exceptions).
-     * @param compressionType  the compression type.
-     * @param compressedColumn the column to be decompressed.
-     * @return the decompressed compound tag.
-     * @throws IOException if it failed to decompress / read.
-     */
-    protected CompoundTag decompressColumn(ChunkCoordPair chunkCoordPair, byte compressionType, byte[] compressedColumn) throws IOException {
+        if (handle <= 0) return null;
+        byte[] nbtBytes = RustWrapperLib.javaReadChunkNbt(handle, columnCoordPair.chunkX(), columnCoordPair.chunkZ());
+        if (nbtBytes == null) return null;
         try {
-            // LZ4 was added in 1.20.5, but there is no harm supporting it here
-            return switch (compressionType) {
-                case 0 -> null; // Empty
-                case 1 -> Tag.readGZipJavaNBT(compressedColumn); // GZip
-                case 2 -> Tag.readZLibJavaNBT(compressedColumn); // Deflate - Default
-                case 3 -> Tag.readUncompressedJavaNBT(compressedColumn);// Uncompressed
-                case 4 -> Tag.readLZ4JavaNBT(compressedColumn); // LZ4
-                default -> {
-                    converter.logNonFatalException(new Exception("Unsupported Chunk Compression Type " + compressionType));
-                    yield null;
-                }
-            };
+            return Tag.readUncompressedJavaNBT(nbtBytes);
         } catch (Exception e) {
-            throw new IOException("Failed to decompress column %s inside %s".formatted(chunkCoordPair, chunkCoordPair.getRegion()), e);
+            throw new IOException("Failed to decode column %s inside %s".formatted(columnCoordPair, columnCoordPair.getRegion()), e);
         }
     }
 
     @Override
     public void close() throws IOException {
-        randomAccessFile.close();
+        if (handle > 0) {
+            long h = handle;
+            handle = -1;
+            RustWrapperLib.closeJavaMca(h);
+        }
     }
 }
