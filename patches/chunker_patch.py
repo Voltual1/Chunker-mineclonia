@@ -23,6 +23,9 @@ def copy_overlay(src, dst):
 
 def patch_java_source(target_dir):
     system_exit_pattern = re.compile(r'(System\.exit\s*\([^)]*\)\s*;?)')
+    iq80_open_pattern = re.compile(
+        r'(?:(?:DBFactory\s+\w+\s*=\s*)?new\s+Iq80DBFactory\s*\(\s*\)\s*;?\s*\n\s*\w+|new\s+Iq80DBFactory\s*\(\s*\))\.open\s*\(\s*(\w+)\s*,\s*\w+\s*\)'
+    )
     
     chunker_block_identifier_found = False
     font_util_found = False
@@ -45,6 +48,13 @@ def patch_java_source(target_dir):
             # 注释 System.exit
             if 'System.exit' in modified_content:
                 modified_content = system_exit_pattern.sub(r'// \1', modified_content)
+
+            # 批量将 Iq80DBFactory().open(dir, options) 替换为 RustLevelDBAdapter(dir)
+            if 'Iq80DBFactory' in modified_content and 'RustLevelDBAdapter' not in filename:
+                modified_content = iq80_open_pattern.sub(
+                    r'new com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter(\1)',
+                    modified_content
+                )
                 
             # 修复 ChunkerBlockIdentifier.java
             if filename == 'ChunkerBlockIdentifier.java':
