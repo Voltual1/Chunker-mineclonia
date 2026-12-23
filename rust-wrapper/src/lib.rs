@@ -304,7 +304,7 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockSc
 /// 根据前缀提取键值对列表（序列化为交替的 byte 数组矩阵）
 #[no_mangle]
 pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGetByPrefix(
-    mut |env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
     db_handle: jlong,
     prefix: JByteArray,
