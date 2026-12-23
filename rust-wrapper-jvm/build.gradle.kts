@@ -10,5 +10,6 @@ java {
 
 dependencies {
     implementation(kotlin("stdlib"))
-    api(project(":cli"))
+//    api(project(":cli"))
+//rust-wrapper-jvm模块应该是被cli引用而不是主动引用cli，不然会循环依赖	
 }
