@@ -20,6 +20,7 @@ repositories {
 }
 
 dependencies {
+    api(project(":rust-wrapper-jvm"))
     api(libs.picocli)
     api(libs.jetbrains.annotations)
     api(libs.fastutil)
