@@ -1,12 +1,45 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
-    `java-library`
-    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.android.multiplatform.library)    
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.kotlin.serialization)    
+    id("org.jetbrains.kotlinx.binary-compatibility-validator") version "0.14.0"
 }
 
-java.sourceCompatibility = JavaVersion.VERSION_17
+version = "1.0"
 
-dependencies {
-    implementation(kotlin("stdlib"))
-//    api(project(":cli"))
-//rust-wrapper-jvm模块应该是被cli引用而不是主动引用cli，不然会循环依赖	
+kotlin {
+    jvm()
+    
+        android {
+        namespace = "me.voltual.chunker.nativeio"
+        compileSdk = 37
+        minSdk = 24
+        
+        androidResources {
+            enable = true
+        }
+
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+        
+    sourceSets {
+        val commonMain by getting {
+            dependencies {
+                implementation(kotlin("stdlib")) 
+            }
+        }
+        
+        androidMain {
+            dependencies {
+            }
+        }
+       
+        val jvmMain by getting {
+            dependencies {
+            }
+        }
+    }
 }
