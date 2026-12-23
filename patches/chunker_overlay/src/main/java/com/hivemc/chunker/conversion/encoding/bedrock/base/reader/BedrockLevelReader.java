@@ -84,7 +84,7 @@ public class BedrockLevelReader implements LevelReader, BedrockReaderWriter {
         return resolvers.biomeIdResolver().getSupportedBiomes();
     }
 
-    /**
+        /**
      * Open the LevelDB database.
      *
      * @throws IOException if it fails to open the database.
@@ -95,16 +95,7 @@ public class BedrockLevelReader implements LevelReader, BedrockReaderWriter {
         // Delete LOCK file (as it may have been left behind by a bad abort / corrupted DB)
         new File(databaseDirectory, "LOCK").delete();
 
-        // LevelDB Options
-        Options options = new Options();
-        options.compressionType(CompressionType.ZLIB_RAW);
-        options.blockSize(160 * 1024); // 160KB
-        options.filterPolicy(new BloomFilterPolicy(10));
-        options.createIfMissing(true);
-
-        // Create the factory and open the database
-        DBFactory factory = new Iq80DBFactory();
-        database = factory.open(databaseDirectory, options);
+        database = new RustLevelDBAdapter(databaseDirectory);
     }
 
     @Override

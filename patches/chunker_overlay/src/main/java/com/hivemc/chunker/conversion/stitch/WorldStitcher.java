@@ -9,6 +9,7 @@ import com.hivemc.chunker.conversion.encoding.base.writer.WorldWriter;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.BedrockReaderWriter;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.resolver.BedrockResolvers;
 import com.hivemc.chunker.conversion.encoding.bedrock.base.writer.BedrockWorldWriter;
+import com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter;
 import com.hivemc.chunker.conversion.encoding.java.base.JavaReaderWriter;
 import com.hivemc.chunker.conversion.encoding.java.base.resolver.JavaResolvers;
 import com.hivemc.chunker.conversion.encoding.java.base.writer.JavaWorldWriter;
@@ -29,14 +30,9 @@ import com.hivemc.chunker.scheduling.task.Environment;
 import com.hivemc.chunker.scheduling.task.Task;
 import com.hivemc.chunker.scheduling.task.TaskWeight;
 import com.hivemc.chunker.scheduling.task.TrackedTask;
-import org.iq80.leveldb.CompressionType;
 import org.iq80.leveldb.DB;
-import org.iq80.leveldb.Options;
-import org.iq80.leveldb.impl.Iq80DBFactory;
-import org.iq80.leveldb.table.BloomFilterPolicy;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -106,12 +102,7 @@ public class WorldStitcher {
             if (isBedrock) {
                 File databaseDirectory = new File(destDir, "db");
                 new File(databaseDirectory, "LOCK").delete();
-                Options options = new Options();
-                options.compressionType(CompressionType.ZLIB_RAW);
-                options.blockSize(160 * 1024);
-                options.filterPolicy(new BloomFilterPolicy(10));
-                options.createIfMissing(true);
-                destBedrockDb = new Iq80DBFactory().open(databaseDirectory, options);
+                destBedrockDb = new RustLevelDBAdapter(databaseDirectory);
 
                 BedrockResolvers destResolvers = new BedrockReaderWriter() {
                     @Override public Version getVersion() { return destVersion; }
