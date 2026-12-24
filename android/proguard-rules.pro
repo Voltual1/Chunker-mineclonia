@@ -88,25 +88,7 @@
 
 -keep class me.voltual.chunker.nativeio.RustWrapperLib { *; }
 
--keepnames class net.jpountz.xxhash.XXHash32JavaSafe { *; }
--keepnames class net.jpountz.xxhash.XXHash64JavaSafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash32JavaSafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash64JavaSafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash32JavaSafe$Factory { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash64JavaSafe$Factory { *; }
--keepnames class net.jpountz.xxhash.XXHash32JavaUnsafe { *; }
--keepnames class net.jpountz.xxhash.XXHash64JavaUnsafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash32JavaUnsafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash64JavaUnsafe { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash32JavaUnsafe$Factory { *; }
--keepnames class net.jpountz.xxhash.StreamingXXHash64JavaUnsafe$Factory { *; }
-
-
-
-
-
-
-
+-keep class net.jpountz.xxhash.XXHash32JavaSafe { *; }
 
 
 
