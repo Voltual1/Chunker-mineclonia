@@ -84,15 +84,32 @@ impl BedrockDbEngine {
             .map_err(|e| format!("LevelDB get failed: {}", e))
     }
 
-    /// 批量原子写入
-    pub fn write_batch(&self, entries: &[(Vec<u8>, Vec<u8>)]) -> Result<(), String> {
+    /// 删除单个键
+    pub fn delete(&self, key: &[u8]) -> Result<(), String> {
+        self.db
+            .delete(key)
+            .map_err(|e| format!("LevelDB delete failed: {}", e))
+    }
+
+    /// 批量原子写入与删除
+    /// puts: &[(key, value)]
+    /// deletes: &[key]
+    pub fn write_batch_ops(&self, puts: &[(Vec<u8>, Vec<u8>)], deletes: &[Vec<u8>]) -> Result<(), String> {
         let mut batch = WriteBatch::new();
-        for (k, v) in entries {
+        for (k, v) in puts {
             batch.put(k, v);
+        }
+        for k in deletes {
+            batch.delete(k);
         }
         self.db
             .write(batch, false)
             .map_err(|e| format!("LevelDB write batch failed: {}", e))
+    }
+
+    /// 批量原子写入
+    pub fn write_batch(&self, entries: &[(Vec<u8>, Vec<u8>)]) -> Result<(), String> {
+        self.write_batch_ops(entries, &[])
     }
 
     /// 一次性原子写入单个 Column 的全部数据，并自动记录断点完成标记
@@ -170,6 +187,28 @@ impl BedrockDbEngine {
                 }
             } else {
                 break;
+            }
+            iter.next();
+        }
+
+        iter.status().map_err(|e| e.to_string())?;
+        Ok(results)
+    }
+
+    /// 分页提取全库键值对：从 start_key 开始向后读取最多 limit 项
+    /// 返回值：Vec<(key, value)>
+    pub fn scan_range(&self, start_key: Option<&[u8]>, limit: usize) -> Result<Vec<(Vec<u8>, Vec<u8>)>, String> {
+        let mut results = Vec::with_capacity(limit.min(1024));
+        let mut iter = self.db.new_iter().map_err(|e| e.to_string())?;
+        if let Some(sk) = start_key {
+            iter.seek(sk);
+        } else {
+            iter.seek_to_first();
+        }
+
+        while iter.valid() && results.len() < limit {
+            if let (Some(k), Some(v)) = (iter.key(), iter.value()) {
+                results.push((k.to_vec(), v.to_vec()));
             }
             iter.next();
         }

@@ -6,13 +6,12 @@ import androidx.work.multiprocess.RemoteCoroutineWorker
 import androidx.work.workDataOf
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBChunkType
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBKey
+import com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter
 import com.hivemc.chunker.conversion.intermediate.column.chunk.ChunkCoordPair
 import com.hivemc.chunker.conversion.intermediate.world.Dimension
 import com.hivemc.chunker.conversion.intermediate.world.DimensionRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.iq80.leveldb.Options
-import org.iq80.leveldb.impl.Iq80DBFactory
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -35,7 +34,7 @@ class MapDeleteWorker(context: Context, params: WorkerParameters) : RemoteCorout
                 val dbDir = File(worldDirUri, "db")
                 if (!dbDir.exists()) return@withContext Result.failure()
                 File(dbDir, "LOCK").delete()
-                Iq80DBFactory.factory.open(dbDir, Options().createIfMissing(false)).use { db ->
+                RustLevelDBAdapter(dbDir).use { db ->
                     val batch = db.createWriteBatch()
                     for (cx in chunkMinX..chunkMaxX) {
                         for (cz in chunkMinZ..chunkMaxZ) {

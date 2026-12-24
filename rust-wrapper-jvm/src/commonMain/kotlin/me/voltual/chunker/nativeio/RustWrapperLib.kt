@@ -40,6 +40,12 @@ object RustWrapperLib {
     external fun bedrockGet(handle: Long, key: ByteArray): ByteArray?
 
     @JvmStatic
+    external fun bedrockDelete(handle: Long, key: ByteArray): Boolean
+
+    @JvmStatic
+    external fun bedrockWriteBatchOps(handle: Long, batchPayload: ByteArray): Boolean
+
+    @JvmStatic
     external fun bedrockWriteColumnBatch(
         dbHandle: Long,
         checkpointHandle: Long,
@@ -54,6 +60,9 @@ object RustWrapperLib {
 
     @JvmStatic
     external fun bedrockGetByPrefix(dbHandle: Long, prefix: ByteArray): Array<ByteArray>?
+
+    @JvmStatic
+    external fun bedrockScanRange(dbHandle: Long, startKey: ByteArray?, limit: Int): Array<ByteArray>?
 
     @JvmStatic
     external fun bedrockCompactAll(handle: Long): Boolean
@@ -91,6 +100,34 @@ object RustWrapperLib {
             buf.put(k)
             buf.putInt(v.size)
             buf.put(v)
+        }
+        return buf.array()
+    }
+
+    /**
+     * 将包含 Put 和 Delete 的操作打包为统一的二进制 batch payload：
+     * [op_type(1=Put, 2=Delete), key_len(4), key, (val_len(4), val 仅当 op_type==1)...]
+     */
+    fun packBatchOpsPayload(puts: List<Pair<ByteArray, ByteArray>>, deletes: List<ByteArray>): ByteArray {
+        var totalSize = 0
+        for ((k, v) in puts) {
+            totalSize += 1 + 4 + k.size + 4 + v.size
+        }
+        for (k in deletes) {
+            totalSize += 1 + 4 + k.size
+        }
+        val buf = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
+        for ((k, v) in puts) {
+            buf.put(1.toByte())
+            buf.putInt(k.size)
+            buf.put(k)
+            buf.putInt(v.size)
+            buf.put(v)
+        }
+        for (k in deletes) {
+            buf.put(2.toByte())
+            buf.putInt(k.size)
+            buf.put(k)
         }
         return buf.array()
     }

@@ -11,25 +11,21 @@ package me.voltual.vb.ui.nbt
 
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBChunkType
 import com.hivemc.chunker.conversion.encoding.bedrock.util.LevelDBKey
+import com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter
 import com.hivemc.chunker.conversion.intermediate.column.chunk.ChunkCoordPair
 import com.hivemc.chunker.conversion.intermediate.world.Dimension
-import com.hivemc.chunker.nbt.TagType
 import com.hivemc.chunker.nbt.io.Reader
 import com.hivemc.chunker.nbt.io.Writer
 import com.hivemc.chunker.nbt.tags.Tag
 import com.hivemc.chunker.nbt.tags.collection.CompoundTag
 import com.hivemc.chunker.nbt.tags.collection.ListTag
 import com.hivemc.chunker.nbt.tags.primitive.StringTag
-import org.iq80.leveldb.Options
-import org.iq80.leveldb.impl.Iq80DBFactory
+import me.voltual.chunker.nativeio.RustWrapperLib
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
-import java.io.RandomAccessFile
-import java.util.zip.Deflater
-import java.util.zip.DeflaterOutputStream
 
 class ChunkEditableNbt(
     private val worldDir: File,
@@ -42,27 +38,9 @@ class ChunkEditableNbt(
 
     private var _rootTag: CompoundTag = CompoundTag()
     override val rootTag: CompoundTag get() = _rootTag
-    
-    private var mcaFile: File? = null
-    
+
     init {
         loadData()
-    }
-    
-    private fun findMcaFile(directory: File, targetName: String): File? {
-        val files = directory.listFiles() ?: return null
-        for (file in files) {
-            if (file.isFile && file.name.equals(targetName, ignoreCase = true)) {
-                return file
-            }
-        }
-        for (file in files) {
-            if (file.isDirectory && !file.name.startsWith(".")) {
-                val found = findMcaFile(file, targetName)
-                if (found != null) return found
-            }
-        }
-        return null
     }
 
     private fun loadData() {
@@ -75,15 +53,13 @@ class ChunkEditableNbt(
 
             try {
                 File(dbDir, "LOCK").delete()
-                val options = Options().createIfMissing(false)
-                
-                Iq80DBFactory.factory.open(dbDir, options).use { db ->
+                RustLevelDBAdapter(dbDir).use { db ->
                     val chunkPair = ChunkCoordPair(chunkX, chunkZ)
                     val chunkType = if (isEntity) LevelDBChunkType.ENTITY else LevelDBChunkType.BLOCK_ENTITY
-                    
+
                     val key = LevelDBKey.key(dimension, chunkPair, chunkType)
                     val bytes = db.get(key)
-                    
+
                     if (bytes != null && bytes.isNotEmpty()) {
                         val listTag = ListTag<CompoundTag, Map<String, Tag<*>>>()
                         ByteArrayInputStream(bytes).use { bais ->
@@ -107,6 +83,7 @@ class ChunkEditableNbt(
             return
         }
 
+        // Java MCA 读取：改用 RustWrapperLib
         val regionX = chunkX shr 5
         val regionZ = chunkZ shr 5
         val dimFolder = when (dimension) {
@@ -115,67 +92,37 @@ class ChunkEditableNbt(
             else -> ""
         }
         val typeFolder = if (isEntity) "entities" else "region"
-        
-        val targetPath = if (dimFolder.isEmpty()) {
-            File(worldDir, "$typeFolder/r.$regionX.$regionZ.mca")
-        } else {
-            File(worldDir, "$dimFolder/$typeFolder/r.$regionX.$regionZ.mca")
-        }
-
-        mcaFile = targetPath
+        val regionDir = if (dimFolder.isEmpty()) File(worldDir, typeFolder) else File(worldDir, "$dimFolder/$typeFolder")
+        val targetPath = File(regionDir, "r.$regionX.$regionZ.mca")
 
         if (!targetPath.exists()) {
             _rootTag.put("FILE_NOT_FOUND", StringTag("无法定位区域文件: ${targetPath.absolutePath}"))
             return
         }
 
+        val handle = RustWrapperLib.openJavaMca(regionDir.absolutePath)
+        if (handle <= 0) {
+            _rootTag.put("EXCEPTION", StringTag("RustWrapperLib openJavaMca 失败"))
+            return
+        }
+
         try {
-            RandomAccessFile(targetPath, "r").use { raf ->
-                val reader = Reader.toJavaReader(raf)
-                val offsets = IntArray(1024)
-                val temp = ByteArray(4096)
-                reader.readBytes(temp)
-                for (i in 0 until 1024) {
-                    val tempIndex = i shl 2
-                    val offset = ((temp[tempIndex].toInt() and 0xFF) shl 16) or
-                                 ((temp[tempIndex + 1].toInt() and 0xFF) shl 8) or
-                                 (temp[tempIndex + 2].toInt() and 0xFF)
-                    offsets[i] = offset
-                }
-                
-                val index = (chunkX and 31) + (chunkZ and 31) * 32
-                val offset = offsets[index]
-                
-                if (offset > 0) {
-                    raf.seek(offset * 4096L)
-                    val chunkLength = reader.readInt() - 1
-                    val compressionType = (reader.readByte().toInt() and 0x7F).toByte()
-                    
-                    val compressedColumn = ByteArray(chunkLength)
-                    reader.readBytes(compressedColumn)
-                    
-                    val tag = when (compressionType.toInt()) {
-                        1 -> Tag.readGZipJavaNBT(compressedColumn)
-                        2 -> Tag.readZLibJavaNBT(compressedColumn)
-                        3 -> Tag.readUncompressedJavaNBT(compressedColumn)
-                        4 -> Tag.readLZ4JavaNBT(compressedColumn)
-                        else -> {
-                            _rootTag.put("COMPRESSION_ERROR", StringTag("不支持的压缩类型: $compressionType"))
-                            null
-                        }
-                    }
-                    if (tag != null) {
-                        _rootTag = tag
-                    } else if (!_rootTag.contains("COMPRESSION_ERROR")) {
-                        _rootTag.put("PARSE_ERROR", StringTag("无法解析 NBT 数据。"))
-                    }
+            val bytes = RustWrapperLib.javaReadChunkNbt(handle, chunkX, chunkZ)
+            if (bytes != null && bytes.isNotEmpty()) {
+                val tag = Tag.readUncompressedJavaNBT(bytes)
+                if (tag != null) {
+                    _rootTag = tag
                 } else {
-                    _rootTag.put("UNGENERATED_CHUNK", StringTag("区块 ($chunkX, $chunkZ) 尚未生成 (Offset=0)。"))
+                    _rootTag.put("PARSE_ERROR", StringTag("无法解析 NBT 数据。"))
                 }
+            } else {
+                _rootTag.put("UNGENERATED_CHUNK", StringTag("区块 ($chunkX, $chunkZ) 尚未生成。"))
             }
         } catch (e: Exception) {
             e.printStackTrace()
             _rootTag.put("EXCEPTION", StringTag(e.toString()))
+        } finally {
+            RustWrapperLib.closeJavaMca(handle)
         }
     }
 
@@ -191,16 +138,14 @@ class ChunkEditableNbt(
 
             return try {
                 File(dbDir, "LOCK").delete()
-                val options = Options().createIfMissing(false)
-                
-                Iq80DBFactory.factory.open(dbDir, options).use { db ->
+                RustLevelDBAdapter(dbDir).use { db ->
                     val chunkPair = ChunkCoordPair(chunkX, chunkZ)
                     val chunkType = if (isEntity) LevelDBChunkType.ENTITY else LevelDBChunkType.BLOCK_ENTITY
                     val key = LevelDBKey.key(dimension, chunkPair, chunkType)
-                    
+
                     val listName = if (isEntity) "Entities" else "BlockEntities"
                     val listTag = _rootTag.get(listName) as? ListTag<CompoundTag, *>
-                    
+
                     if (listTag != null && listTag.size() > 0) {
                         val bytes = ByteArrayOutputStream().use { baos ->
                             DataOutputStream(baos).use { dos ->
@@ -223,51 +168,32 @@ class ChunkEditableNbt(
                 false
             }
         } else {
-            val file = mcaFile ?: return false
-            if (!file.exists()) return false
-            
+            // Java MCA 写入：改用 RustWrapperLib
+            val regionX = chunkX shr 5
+            val regionZ = chunkZ shr 5
+            val dimFolder = when (dimension) {
+                Dimension.NETHER -> "DIM-1"
+                Dimension.THE_END -> "DIM1"
+                else -> ""
+            }
+            val typeFolder = if (isEntity) "entities" else "region"
+            val regionDir = if (dimFolder.isEmpty()) File(worldDir, typeFolder) else File(worldDir, "$dimFolder/$typeFolder")
+
+            val handle = RustWrapperLib.openJavaMca(regionDir.absolutePath)
+            if (handle <= 0) return false
+
             return try {
-                val compressedData = ByteArrayOutputStream().use { baos ->
-                    DeflaterOutputStream(baos, Deflater(Deflater.BEST_SPEED)).use { dos ->
-                        DataOutputStream(dos).use { daos ->
-                            Tag.encodeNamed(Writer.toJavaWriter(daos), "", _rootTag)
-                        }
-                    }
-                    baos.toByteArray()
+                val rawNbt = Tag.writeUncompressedJavaNBT(_rootTag)
+                val success = RustWrapperLib.javaWriteChunkNbt(handle, chunkX, chunkZ, rawNbt)
+                if (success) {
+                    clearModified()
                 }
-                
-                RandomAccessFile(file, "rw").use { raf ->
-                    val fileLen = raf.length()
-                    val padEnd = (4096 - (fileLen % 4096)) % 4096
-                    raf.seek(fileLen + padEnd)
-                    
-                    val newOffsetSector = (raf.filePointer / 4096).toInt()
-                    
-                    raf.writeInt(compressedData.size + 1)
-                    raf.writeByte(2)
-                    raf.write(compressedData)
-                    
-                    val chunkPad = (4096 - (raf.filePointer % 4096)) % 4096
-                    val padding = ByteArray(chunkPad.toInt())
-                    raf.write(padding)
-                    
-                    val sectorCount = Math.ceil((compressedData.size + 5).toDouble() / 4096.0).toInt()
-                    
-                    val index = (chunkX and 31) + (chunkZ and 31) * 32
-                    raf.seek(index * 4L)
-                    val isSaved = (newOffsetSector shr 16) and 0xFF
-                    raf.writeByte(isSaved)
-                    val restOffset1 = (newOffsetSector shr 8) and 0xFF
-                    raf.writeByte(restOffset1)
-                    val restOffset2 = newOffsetSector and 0xFF
-                    raf.writeByte(restOffset2)
-                    raf.writeByte(sectorCount and 0xFF)
-                }
-                clearModified()
-                true
+                success
             } catch (e: Exception) {
                 e.printStackTrace()
                 false
+            } finally {
+                RustWrapperLib.closeJavaMca(handle)
             }
         }
     }

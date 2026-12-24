@@ -3,7 +3,7 @@ pub mod checkpoint;
 pub mod java_mca;
 
 use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jint, jlong};
+use jni::sys::{jboolean, jint, jlong, jsize};
 use jni::JNIEnv;
 use log::{error, info};
 use once_cell::sync::Lazy;
@@ -205,6 +205,82 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGe
     std::ptr::null_mut()
 }
 
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockDelete(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    key: JByteArray,
+) -> jboolean {
+    let k = match env.convert_byte_array(&key) {
+        Ok(v) => v,
+        Err(_) => return jni::sys::JNI_FALSE,
+    };
+
+    let map = BEDROCK_ENGINES.lock().unwrap();
+    if let Some(engine) = map.get(&handle) {
+        if engine.delete(&k).is_ok() {
+            return jni::sys::JNI_TRUE;
+        }
+    }
+    jni::sys::JNI_FALSE
+}
+
+/// 支持同时批处理 Put 和 Delete
+/// batch_payload 格式：
+/// [op_type(1 byte: 1=Put, 2=Delete), key_len(4), key, (val_len(4), val 仅当 op_type==1), ...]
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockWriteBatchOps(
+    env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    batch_payload: JByteArray,
+) -> jboolean {
+    let raw = match env.convert_byte_array(&batch_payload) {
+        Ok(v) => v,
+        Err(_) => return jni::sys::JNI_FALSE,
+    };
+
+    let mut puts = Vec::new();
+    let mut deletes = Vec::new();
+    let mut cursor = 0;
+    while cursor < raw.len() {
+        let op_type = raw[cursor];
+        cursor += 1;
+        if cursor + 4 > raw.len() { break; }
+        let k_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
+        cursor += 4;
+        if cursor + k_len > raw.len() { break; }
+        let k = raw[cursor..cursor + k_len].to_vec();
+        cursor += k_len;
+
+        if op_type == 1 {
+            // Put
+            if cursor + 4 > raw.len() { break; }
+            let v_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
+            cursor += 4;
+            if cursor + v_len > raw.len() { break; }
+            let v = raw[cursor..cursor + v_len].to_vec();
+            cursor += v_len;
+            puts.push((k, v));
+        } else if op_type == 2 {
+            // Delete
+            deletes.push(k);
+        }
+    }
+
+    let map = BEDROCK_ENGINES.lock().unwrap();
+    let Some(engine) = map.get(&handle) else {
+        return jni::sys::JNI_FALSE;
+    };
+
+    if engine.write_batch_ops(&puts, &deletes).is_ok() {
+        jni::sys::JNI_TRUE
+    } else {
+        jni::sys::JNI_FALSE
+    }
+}
+
 /// 一次性写入一个 Column 的全部 Key-Value 并在成功后原子记入 Checkpoint
 /// payload 格式：[key1_len(4), key1, val1_len(4), val1, key2_len(4), ...]
 #[no_mangle]
@@ -223,26 +299,19 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockWr
         Err(_) => return jni::sys::JNI_FALSE,
     };
 
-    // 解析连续的 key-value 数据流
     let mut entries = Vec::new();
     let mut cursor = 0;
     while cursor + 4 <= raw.len() {
         let k_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
         cursor += 4;
-        if cursor + k_len > raw.len() {
-            break;
-        }
+        if cursor + k_len > raw.len() { break; }
         let k = raw[cursor..cursor + k_len].to_vec();
         cursor += k_len;
 
-        if cursor + 4 > raw.len() {
-            break;
-        }
+        if cursor + 4 > raw.len() { break; }
         let v_len = u32::from_le_bytes(raw[cursor..cursor + 4].try_into().unwrap()) as usize;
         cursor += 4;
-        if cursor + v_len > raw.len() {
-            break;
-        }
+        if cursor + v_len > raw.len() { break; }
         let v = raw[cursor..cursor + v_len].to_vec();
         cursor += v_len;
 
@@ -342,6 +411,57 @@ pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockGe
         }
         Err(e) => {
             error!("bedrockGetByPrefix failed: {}", e);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// 分页扫描全库键值对：从 start_key 开始扫描 limit 个 entry
+#[no_mangle]
+pub extern "system" fn Java_me_voltual_chunker_nativeio_RustWrapperLib_bedrockScanRange(
+    mut env: JNIEnv,
+    _class: JClass,
+    db_handle: jlong,
+    start_key: JByteArray,
+    limit: jint,
+) -> jni::sys::jobjectArray {
+    let sk = if start_key.is_null() {
+        None
+    } else {
+        match env.convert_byte_array(&start_key) {
+            Ok(v) => Some(v),
+            Err(_) => None,
+        }
+    };
+
+    let db_map = BEDROCK_ENGINES.lock().unwrap();
+    let Some(engine) = db_map.get(&db_handle) else {
+        return std::ptr::null_mut();
+    };
+
+    match engine.scan_range(sk.as_deref(), limit as usize) {
+        Ok(kvs) => {
+            let byte_array_class = match env.find_class("[B") {
+                Ok(c) => c,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            let count = (kvs.len() * 2) as i32;
+            let obj_array = match env.new_object_array(count, byte_array_class, JByteArray::default()) {
+                Ok(a) => a,
+                Err(_) => return std::ptr::null_mut(),
+            };
+
+            for (idx, (k, v)) in kvs.into_iter().enumerate() {
+                let k_arr = env.byte_array_from_slice(&k).unwrap();
+                let v_arr = env.byte_array_from_slice(&v).unwrap();
+                let _ = env.set_object_array_element(&obj_array, (idx * 2) as i32, k_arr);
+                let _ = env.set_object_array_element(&obj_array, (idx * 2 + 1) as i32, v_arr);
+            }
+
+            obj_array.into_raw()
+        }
+        Err(e) => {
+            error!("bedrockScanRange failed: {}", e);
             std::ptr::null_mut()
         }
     }
