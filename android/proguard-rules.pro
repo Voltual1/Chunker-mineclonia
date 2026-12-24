@@ -86,6 +86,8 @@
     <methods>;
 }
 
+-keep class me.voltual.chunker.nativeio.RustWrapperLib { *; }
+
 
 
 
