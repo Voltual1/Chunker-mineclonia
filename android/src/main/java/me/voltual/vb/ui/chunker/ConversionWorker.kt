@@ -6,11 +6,11 @@ import androidx.work.multiprocess.RemoteCoroutineWorker
 import com.hivemc.chunker.conversion.WorldConverter
 import com.hivemc.chunker.conversion.encoding.EncodingType
 import com.hivemc.chunker.conversion.encoding.base.Version
+import com.hivemc.chunker.conversion.encoding.bedrock.util.RustLevelDBAdapter
 import me.voltual.vb.core.database.AppDatabase
 import me.voltual.vb.core.database.repository.ConversionTaskRepository
 import me.voltual.vb.data.model.ConversionManifest
-import org.iq80.leveldb.Options
-import org.iq80.leveldb.impl.Iq80DBFactory
+import org.iq80.leveldb.DB
 import java.io.File
 import java.io.FileOutputStream
 import java.io.PrintStream
@@ -30,12 +30,11 @@ class ConversionWorker(
 ) : RemoteCoroutineWorker(context, params) {
 
     private val fs = FileSystem.SYSTEM
-    private val factory = Iq80DBFactory.factory
 
     private var currentConverter: WorldConverter? = null
-    private var srcDb: org.iq80.leveldb.DB? = null
-    private var targetDb: org.iq80.leveldb.DB? = null
-    private var sliceDb: org.iq80.leveldb.DB? = null
+    private var srcDb: DB? = null
+    private var targetDb: DB? = null
+    private var sliceDb: DB? = null
 
     @Volatile
     private var isMerging = false
@@ -276,7 +275,7 @@ class ConversionWorker(
             
             delay(50)
 
-            mergeOutputSlice(sliceOutputDir, outputPathFile, targetTypeName, factory)
+            mergeOutputSlice(sliceOutputDir, outputPathFile, targetTypeName)
             
             currentManifest = currentManifest.copy(progressIndex = index + 1)
             conversionTaskRepository.saveManifest(currentManifest)
@@ -295,8 +294,7 @@ class ConversionWorker(
         val srcDbDir = File(inputPathFile, "db")
         File(srcDbDir, "LOCK").delete()
 
-        val dbOptions = Options().createIfMissing(false).writeBufferSize(4 * 1024 * 1024).blockSize(4 * 1024)
-        srcDb = factory.open(srcDbDir, dbOptions)
+        srcDb = RustLevelDBAdapter(srcDbDir)
 
         System.out.println("\n[Slicing] Scanning Bedrock database to partition regions...")
         val regionCoords = mutableSetOf<Pair<Int, Int>>()
@@ -334,8 +332,7 @@ class ConversionWorker(
             sliceDbDir.mkdirs()
             File(sliceDbDir, "LOCK").delete()
 
-            val tempDbOptions = Options().createIfMissing(true).writeBufferSize(2 * 1024 * 1024)
-            val tempDb = factory.open(sliceDbDir, tempDbOptions)
+            val tempDb: DB = RustLevelDBAdapter(sliceDbDir)
 
             val sliceIterator = srcDb!!.iterator()
             sliceIterator.seekToFirst()
@@ -393,7 +390,7 @@ class ConversionWorker(
             
             delay(50)
 
-            mergeOutputSlice(sliceOutputDir, outputPathFile, targetTypeName, factory)
+            mergeOutputSlice(sliceOutputDir, outputPathFile, targetTypeName)
             
             // 安全保存持久化索引以供恢复
             currentManifest = currentManifest.copy(progressIndex = index + 1)
@@ -448,7 +445,7 @@ class ConversionWorker(
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private fun mergeOutputSlice(sliceOutputDir: File, finalOutputDir: File, targetFormat: String, factory: Iq80DBFactory) {
+    private fun mergeOutputSlice(sliceOutputDir: File, finalOutputDir: File, targetFormat: String) {
         if (targetFormat.equals("MINECLONIA", ignoreCase = true)) {
             return
         }
@@ -477,12 +474,8 @@ class ConversionWorker(
                 try {
                     File(finalDbDir, "LOCK").delete()
                     
-                    val writeOptions = Options().createIfMissing(true)
-                    writeOptions.writeBufferSize(2 * 1024 * 1024)
-                    writeOptions.blockSize(4 * 1024)
-                    
-                    targetDb = factory.open(finalDbDir, writeOptions)
-                    sliceDb = factory.open(sliceDbDir, writeOptions)
+                    targetDb = RustLevelDBAdapter(finalDbDir)
+                    sliceDb = RustLevelDBAdapter(sliceDbDir)
                     
                     val iterator = sliceDb!!.iterator()
                     iterator.seekToFirst()
@@ -533,12 +526,6 @@ class ConversionWorker(
         val path = dir.absolutePath.toPath()
         if (fs.exists(path)) {
             fs.deleteRecursively(path)
-        }
-    }
-
-    companion object {
-        init {
-            System.setProperty("leveldb.mmap", "false")
         }
     }
 }
