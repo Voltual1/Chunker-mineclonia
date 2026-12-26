@@ -168,10 +168,9 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.work.multiprocess)
 
-    // Material 3 Adaptive Layout components for tablet dual-pane support
     implementation(libs.compose.adaptive)
     implementation(libs.compose.adaptive.layout)
-    implementation(libs.compose.adaptive.navigation)
+    implementation(libs.compose.adaptive.navigation3)
     
     implementation(project(":cli"))
     implementation(project(":converter"))

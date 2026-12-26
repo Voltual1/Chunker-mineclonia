@@ -53,7 +53,7 @@ libsu = "6.0.0"
 navigation3 = "1.2.2"
 compose-multiplatform-navigation3-browser = "0.2.0"
 shizuku = "13.1.5"
-compose-adaptive = "1.3.0-beta02" 
+#compose-adaptive = "1.3.0-beta02" 不再独立声明，让Compose Bom管理
 shizuku-hidden = "4.4.0"
 shizuku-refine = "4.4.0"    
 tink = "1.20.0"
@@ -121,9 +121,9 @@ androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-
 androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "compose-multiplatform-lifecycle" }
 compose-navigation3 = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
 compose-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
-compose-adaptive = { module = "androidx.compose.material3.adaptive:adaptive", version.ref = "compose-adaptive" }
-compose-adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout", version.ref = "compose-adaptive" }
-compose-adaptive-navigation = { module = "androidx.compose.material3.adaptive:adaptive-navigation", version.ref = "compose-adaptive" }
+compose-adaptive = { module = "androidx.compose.material3.adaptive:adaptive"}
+compose-adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout"}
+compose-adaptive-navigation3 = { module = "androidx.compose.material3.adaptive:adaptive-navigation3"}
 
 # --- Compose Multiplatform ---
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
