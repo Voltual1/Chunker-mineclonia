@@ -33,6 +33,7 @@ dependencyResolutionManagement {
 rootProject.name = "Vector-Breakthrough"
 include(":mcl")
 include(":android")
+include(":designsystem")
 include(":terminal-emulator")
 include(":terminal-view")
 include("cli"/*, "app"*/)
