@@ -33,7 +33,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import me.voltual.vb.core.database.dao.ArtifactDao
 import me.voltual.vb.core.workspace.WorkspaceManager
-import me.voltual.vb.ui.map.ComposeMapPreviewWriter
 import org.koin.core.component.inject
 import java.io.DataOutputStream
 import java.io.File
