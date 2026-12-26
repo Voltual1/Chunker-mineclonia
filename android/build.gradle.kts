@@ -162,12 +162,11 @@ dependencies {
     implementation(libs.ktor.serialization.json)
     implementation(libs.ktor.client.logging)
     implementation(libs.kotlinx.serialization.json)    
-    
-    implementation("androidx.work:work-multiprocess:2.11.0")
 
     implementation(libs.kotlinx.datetime)
     
     implementation(libs.work.runtime)
+    implementation(libs.work.multiprocess)
 
     // Material 3 Adaptive Layout components for tablet dual-pane support
     implementation(libs.compose.adaptive)
