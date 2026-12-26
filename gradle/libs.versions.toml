@@ -125,7 +125,7 @@ compose-adaptive = { module = "androidx.compose.material3.adaptive:adaptive"}
 compose-adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout"}
 compose-adaptive-navigation3 = { module = "androidx.compose.material3.adaptive:adaptive-navigation3"}
 compose-adaptive-navigation-suite = { module = "androidx.compose.material3:material3-adaptive-navigation-suite" }
-compose-window-size-class = { module = "androidx.compose.material3:material3-window-size-class" }
+compose-window-size = { module = "androidx.compose.material3:material3-window-size-class" }
 
 # --- Compose Multiplatform ---
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
