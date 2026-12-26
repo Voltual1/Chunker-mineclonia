@@ -19,6 +19,8 @@ import androidx.work.multiprocess.RemoteListenableWorker
 import androidx.work.multiprocess.RemoteWorkManager
 import androidx.work.multiprocess.RemoteWorkerService
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import me.voltual.vb.core.database.dao.JobDao
 import me.voltual.vb.core.database.entity.JobEntity
 import me.voltual.vb.core.workspace.JobState
@@ -37,9 +39,22 @@ class JobOrchestrator(
     private val workspaceManager: WorkspaceManager,
     private val telemetryStore: JobTelemetryDataStore
 ) {
+    private val json = Json { encodeDefaults = true }
+
     val activeJobsFlow: Flow<List<JobEntity>> = jobDao.observeActiveJobs()
     val allJobsFlow: Flow<List<JobEntity>> = jobDao.observeAll()
     val telemetryFlow: Flow<JobTelemetrySnapshot> = telemetryStore.telemetryFlow
+
+    suspend fun enqueueChunkerConvert(params: ChunkerConvertParams): String {
+        val outputArtifactId = workspaceManager.allocateArtifactId()
+        return enqueueHeavyJob(
+            workerClass = ChunkerConvertRemoteWorker::class.java,
+            type = JobType.CONVERT_WORLD,
+            inputArtifactIds = listOf(params.sourceArtifactId),
+            outputArtifactId = outputArtifactId,
+            paramsJson = json.encodeToString(params)
+        )
+    }
 
     suspend fun enqueueHeavyJob(
         workerClass: Class<out RemoteCoroutineWorker>,
