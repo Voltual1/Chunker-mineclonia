@@ -18,6 +18,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.3.21"
 }
 
+version = "Based https://github.com/android/nowinandroid/tree/2982e63"
+
 android {
     compileSdk = 37
     namespace = "com.google.samples.apps.nowinandroid.core.designsystem"
