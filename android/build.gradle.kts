@@ -176,7 +176,9 @@ dependencies {
 
     implementation(libs.compose.adaptive)
     implementation(libs.compose.adaptive.layout)
-    implementation(libs.compose.adaptive.navigation3)
+    implementation(libs.compose.adaptive.navigation3)   
+    implementation(libs.compose.adaptive.navigation.suite)
+    implementation(libs.compose.window.size.class)
     
     implementation(project(":cli"))
     implementation(project(":converter"))
