@@ -11,47 +11,76 @@ package me.voltual.vb
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
+import android.util.Log
+import androidx.work.Configuration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import me.voltual.vb.core.database.*
-import me.voltual.vb.core.ui.theme.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import me.voltual.vb.core.database.AppDatabase
+import me.voltual.vb.core.ui.theme.ThemeColorDataStore
+import me.voltual.vb.core.ui.theme.ThemeManager
+import me.voltual.vb.core.workspace.WorkspaceManager
+import org.koin.android.ext.android.inject
 import org.koin.android.ext.koin.androidContext
 import org.koin.androix.startup.KoinStartup
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.first
 import org.koin.dsl.koinConfiguration
-import org.koin.android.ext.android.inject
 
-class BBQApplication : Application(), KoinStartup {
-  val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-      val themeStore: ThemeColorDataStore by inject()
+class BBQApplication : Application(), KoinStartup, Configuration.Provider {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val themeStore: ThemeColorDataStore by inject()
+    val workspaceManager: WorkspaceManager by inject()
 
-  lateinit var database: AppDatabase
-    private set
+    lateinit var database: AppDatabase
+        private set
 
-  override fun onCreate() {
-    super.onCreate()
-    instance = this
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(Log.INFO)
+            .setDefaultProcessName(packageName)
+            .build()
 
-    // 初始化
-    database = AppDatabase.getDatabase(this)
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        database = AppDatabase.getDatabase(this)
+
+        if (isMainProcess()) {
+            applicationScope.launch(Dispatchers.IO) {
+                workspaceManager.reconcileOnStartup()
+            }
             runBlocking {
-            ThemeManager.updateCustomColors(themeStore.colorsFlow.first())
+                ThemeManager.updateCustomColors(themeStore.colorsFlow.first())
+            }
         }
-  }
+    }
 
-  override fun onKoinStartup() = koinConfiguration {
-    androidContext(this@BBQApplication)
-    modules(appModule)
-  }
+    override fun onKoinStartup() = koinConfiguration {
+        androidContext(this@BBQApplication)
+        if (isMainProcess()) {
+            modules(commonDataModule, mainUiModule)
+        } else {
+            // :conversion 等子进程仅加载核心数据与引擎模块，避免重复初始化 UI/网络组件
+            modules(commonDataModule)
+        }
+    }
 
-  companion object {
-    lateinit var instance: BBQApplication
-      private set
+    private fun isMainProcess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getProcessName() == packageName
+        } else {
+            true
+        }
+    }
 
-    // 暴露给全局类作用域
-    val context: Context
-      get() = instance
-  }
+    companion object {
+        lateinit var instance: BBQApplication
+            private set
+
+        val context: Context
+            get() = instance
+    }
 }

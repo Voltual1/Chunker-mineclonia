@@ -10,6 +10,8 @@ package me.voltual.vb
 
 import me.voltual.vb.core.database.AppDatabase
 import me.voltual.vb.core.database.repository.LogRepository
+import me.voltual.vb.core.jobs.JobOrchestrator
+import me.voltual.vb.core.jobs.JobTelemetryDataStore
 import me.voltual.vb.core.ui.theme.ThemeColorDataStore
 import me.voltual.vb.core.workspace.WorkspaceManager
 import me.voltual.vb.data.DrawerMenuDataStore
@@ -26,9 +28,7 @@ val UPDATE_SETTINGS_STORE_QUALIFIER = named("update_settings_store")
 val DRAWER_MENU_STORE_QUALIFIER = named("drawer_menu_store")
 val THEME_SETTINGS_STORE_QUALIFIER = named("theme_settings_store")
 
-val appModule = module {
-    viewModel { UpdateSettingsViewModel(get()) }
-
+val commonDataModule = module {
     single { BBQApplication.instance.database }
     single { get<AppDatabase>().logDao() }
     single { get<AppDatabase>().artifactDao() }
@@ -37,9 +37,19 @@ val appModule = module {
 
     single { LogRepository(get()) }
     single { WorkspaceManager(androidContext(), get(), get()) }
+    single { JobTelemetryDataStore(androidContext()) }
+    single { JobOrchestrator(androidContext(), get(), get(), get()) }
+}
+
+val mainUiModule = module {
+    viewModel { UpdateSettingsViewModel(get()) }
 
     single { UserAgreementDataStore(get(USER_AGREEMENT_STORE_QUALIFIER)) }
     single { UpdateSettingsDataStore(get(UPDATE_SETTINGS_STORE_QUALIFIER)) }
     single { ThemeColorDataStore(get(THEME_SETTINGS_STORE_QUALIFIER)) }
     single { DrawerMenuDataStore(get(DRAWER_MENU_STORE_QUALIFIER)) }
+}
+
+val appModule = module {
+    includes(commonDataModule, mainUiModule)
 }
