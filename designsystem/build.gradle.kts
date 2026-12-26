@@ -27,7 +27,7 @@ android {
 
 dependencies {
 
-    implementation(platform("androidx.compose:compose-bom-alpha:2025.09.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
 
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.foundation:foundation-layout")
