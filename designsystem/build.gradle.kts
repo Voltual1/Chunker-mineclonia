@@ -19,6 +19,7 @@ plugins {
 }
 
 android {
+    compileSdk = 37
     namespace = "com.google.samples.apps.nowinandroid.core.designsystem"
 }
 
