@@ -13,6 +13,7 @@ import me.voltual.vb.core.database.repository.LogRepository
 import me.voltual.vb.core.jobs.JobOrchestrator
 import me.voltual.vb.core.jobs.JobTelemetryDataStore
 import me.voltual.vb.core.ui.theme.ThemeColorDataStore
+import me.voltual.vb.core.workspace.ArtifactGateway
 import me.voltual.vb.core.workspace.WorkspaceManager
 import me.voltual.vb.data.DrawerMenuDataStore
 import me.voltual.vb.data.UpdateSettingsDataStore
@@ -39,6 +40,7 @@ val commonDataModule = module {
     single { WorkspaceManager(androidContext(), get(), get()) }
     single { JobTelemetryDataStore(androidContext()) }
     single { JobOrchestrator(androidContext(), get(), get(), get()) }
+    single { ArtifactGateway(get(), get()) }
 }
 
 val mainUiModule = module {
