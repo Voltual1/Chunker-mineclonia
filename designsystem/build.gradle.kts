@@ -35,4 +35,6 @@ dependencies {
     implementation("androidx.compose.material3:material3-adaptive-navigation-suite")
     implementation("androidx.compose.runtime:runtime")
     implementation("androidx.compose.ui:ui-util")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+	Implementation("androidx.compose.ui:ui-tooling")
 }
