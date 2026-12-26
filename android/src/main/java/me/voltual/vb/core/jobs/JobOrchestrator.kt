@@ -66,6 +66,17 @@ class JobOrchestrator(
         )
     }
 
+    suspend fun enqueuePackConvert(params: PackConvertParams): String {
+        val outputArtifactId = workspaceManager.allocateArtifactId()
+        return enqueueHeavyJob(
+            workerClass = PackConvertRemoteWorker::class.java,
+            type = JobType.CONVERT_PACK,
+            inputArtifactIds = listOf(params.sourceArtifactId),
+            outputArtifactId = outputArtifactId,
+            paramsJson = json.encodeToString(params)
+        )
+    }
+
     suspend fun enqueueHeavyJob(
         workerClass: Class<out RemoteCoroutineWorker>,
         type: JobType,
