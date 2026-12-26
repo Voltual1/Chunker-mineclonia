@@ -30,7 +30,7 @@ import org.koin.compose.viewmodel.koinViewModel
 
 
 class UpdateSettingsViewModel(
-    private val updateSettingsDataStore: UpdateSettingsDataStore 
+    private val updateSettingsDataStore: UpdateSettingsDataStore // 注入
 ) : ViewModel() {
 
     val autoCheckUpdates: Flow<Boolean> = updateSettingsDataStore.autoCheckUpdates

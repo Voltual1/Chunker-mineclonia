@@ -11,59 +11,12 @@ package me.voltual.vb.ui
 import androidx.navigation3.runtime.NavKey
 import kotlinx.serialization.Serializable
 
+/** Navigation 3 的类型安全目的地契约。 完全依赖 Kotlinx Serialization 进行类型匹配。 */
 sealed interface AppDestination : NavKey
 
+// --- 核心导航 ---
 @Serializable data object Home : AppDestination
 
 @Serializable data object UpdateSettings : AppDestination
 
 @Serializable data object ThemeCustomize : AppDestination
-
-@Serializable data object LogViewer : AppDestination
-
-/** 终端执行界面，接收输入路径、输出路径和格式作为参数 */
-@Serializable 
-data class TerminalExec(
-    val inputPath: String,
-    val outputPath: String,
-    val format: String
-) : AppDestination
-
-/** 导出界面 */
-@Serializable data object Export : AppDestination
-
-@Serializable data object FtpSettings : AppDestination
-
-@Serializable data object CacheSettings : AppDestination
-
-/** Chunker转换设置界面 */
-@Serializable data object ChunkerSettings : AppDestination
-
-/** 材质包转换界面 */
-@Serializable data object PackConverterDest : AppDestination
-
-/** 存档解码还原界面 */
-@Serializable data object DecoderDest : AppDestination
-
-@Serializable data object StitchDest : AppDestination
-
-/** NBT 编辑器目标 */
-@Serializable data class NbtEditorDest(
-    val filePath: String,
-    val title: String = "NBT 编辑器"
-) : AppDestination
-
-/** 地图预览目标 */
-@Serializable data class MapPreviewDest(
-    val folderUri: String = ""
-) : AppDestination
-
-/** 针对单一区块的 NBT 编辑器目标 */
-@Serializable data class ChunkNbtEditorDest(
-    val worldDirUri: String,
-    val chunkX: Int,
-    val chunkZ: Int,
-    val dimensionName: String, // 传入 Dimension 枚举的 name
-    val isEntity: Boolean,
-    val isBedrock: Boolean
-) : AppDestination

@@ -23,6 +23,9 @@ val LocalNavigator = compositionLocalOf<Navigator> { error("No Navigator provide
 /** 当前 NavigationState 实例 */
 val LocalNavigationState = compositionLocalOf<NavigationState> { error("No NavigationState provided") }
 
+/** 全局 SnackbarHostState */
+val LocalSnackbarHostState = compositionLocalOf<SnackbarHostState> { error("No SnackbarHostState provided") }
+
 class TopAppBarAction(
   val icon: @Composable (tint: Color) -> Unit,
   val description: String,
@@ -36,7 +39,7 @@ class TopAppBarController {
 
   var customTitle by mutableStateOf<String?>(null)
   
-  // 支持完全自定义的标题区域
+  // 新增：支持完全自定义的标题区域
   var titleContent by mutableStateOf<(@Composable () -> Unit)?>(null)
 
   fun updateActions(newActions: List<TopAppBarAction>) {

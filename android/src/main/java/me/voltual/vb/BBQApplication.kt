@@ -1,117 +1,57 @@
+// Copyright (C) 2025 Voltual
+// 本程序是自由软件：你可以根据自由软件基金会发布的 GNU 通用公共许可证第3版
+// （或任意更新的版本）的条款重新分发和/或修改它。
+// 本程序是基于希望它有用而分发的，但没有任何担保；甚至没有适销性或特定用途适用性的隐含担保。
+// 有关更多细节，请参阅 GNU 通用公共许可证。
+// 你应该已经收到了一份 GNU 通用公共许可证的副本
+// 如果没有，请查阅 <http://www.gnu.org/licenses/>.
 @file:OptIn(org.koin.core.annotation.KoinExperimentalAPI::class)
 
 package me.voltual.vb
 
 import android.app.Application
-import android.app.ActivityManager
 import android.content.Context
-import android.util.Log
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.flow.first
 import me.voltual.vb.core.database.*
-import me.voltual.vb.core.database.entity.LogEntry
 import me.voltual.vb.core.ui.theme.*
 import org.koin.android.ext.koin.androidContext
 import org.koin.androix.startup.KoinStartup
-import org.koin.android.ext.android.inject
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
 import org.koin.dsl.koinConfiguration
-import java.io.File
+import org.koin.android.ext.android.inject
 
-class BBQApplication : Application(), KoinStartup, Configuration.Provider {
-    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    
-    val themeStore: ThemeColorDataStore by inject()
+class BBQApplication : Application(), KoinStartup {
+  val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+      val themeStore: ThemeColorDataStore by inject()
 
-    lateinit var database: AppDatabase
-        private set
+  lateinit var database: AppDatabase
+    private set
 
-    override fun onCreate() {
-        super.onCreate()
-        instance = this
+  override fun onCreate() {
+    super.onCreate()
+    instance = this
 
-        val processName = getProcessName(this)
-        
-        // 针对子进程强制手动初始化 WorkManager
-        if (processName != null && processName.endsWith(":conversion")) {
-            try {
-                WorkManager.initialize(this, workManagerConfiguration)
-            } catch (e: Exception) {
-                // 已经初始化过则忽略
-            }
-            return
-        }
-
-        database = AppDatabase.getDatabase(this)
-        runBlocking {
+    // 初始化
+    database = AppDatabase.getDatabase(this)
+            runBlocking {
             ThemeManager.updateCustomColors(themeStore.colorsFlow.first())
         }
+  }
 
-        WorkManager.getInstance(this).pruneWork()
+  override fun onKoinStartup() = koinConfiguration {
+    androidContext(this@BBQApplication)
+    modules(appModule)
+  }
 
-/*        val crashLogFile = File(filesDir, "terminal_crash.log")
-        try {
-            com.termux.terminal.JNI.setupNativeCrashHandler(crashLogFile.absolutePath)
-        } catch (e: Throwable) {
-            e.printStackTrace()
-        }
+  companion object {
+    lateinit var instance: BBQApplication
+      private set
 
-        checkAndRecoverCrashLog(crashLogFile)*/
-    }
-
-    override val workManagerConfiguration: Configuration
-        get() = Configuration.Builder()
-            .setMinimumLoggingLevel(Log.INFO)
-            .build()
-
-    private fun getProcessName(context: Context): String? {
-        val pid = android.os.Process.myPid()
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        return am.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
-    }
-
-/*    private fun checkAndRecoverCrashLog(crashLogFile: File) {
-        applicationScope.launch(Dispatchers.IO) {
-            if (crashLogFile.exists()) {
-                try {
-                    val logContent = crashLogFile.readText()
-                    if (logContent.isNotBlank()) {
-                        val logDao = database.logDao()
-                        val logEntry = LogEntry(
-                            type = "CRASH_RECOVERY",
-                            requestBody = "检测到上次运行未正常退出的终端日志",
-                            responseBody = logContent,
-                            status = "FAILURE"
-                        )
-                        logDao.insert(logEntry)
-                    }
-                    crashLogFile.delete()
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
-        }
-    }*/
-
-    override fun onKoinStartup() = koinConfiguration {
-        androidContext(this@BBQApplication)
-        modules(appModule)
-    }
-
-    companion object {
-        init {
-            System.setProperty("leveldb.mmap", "false")
-        }
-
-        lateinit var instance: BBQApplication
-            private set
-
-        val context: Context
-            get() = instance
-    }
+    // 暴露给全局类作用域
+    val context: Context
+      get() = instance
+  }
 }

@@ -1,5 +1,9 @@
+// Copyright (C) 2025 Voltual
+// 本程序是自由软件：你可以根据自由软件基金会发布的 GNU 通用公共许可证第3版
+
 package me.voltual.vb
 
+// Jetpack Compose 核心基础与布局
 import androidx.compose.foundation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -9,34 +13,47 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.unit.dp
+
+// Jetpack Material 3 设计组件与图标
 import androidx.compose.material3.*
-import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
-import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
+
+// Jetpack Compose 状态管理
 import androidx.compose.runtime.*
+
+// Jetpack Lifecycle & ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+// Jetpack Navigation 3
 import androidx.navigation3.runtime.*
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.NavBackStack
+
+// Kotlin 协程与流
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+// Koin 依赖注入
 import org.koin.compose.koinInject
+
+// 项目核心基础库、数据层与网络 (Core & Data)
 import me.voltual.vb.KtorClient
 import me.voltual.vb.data.UpdateInfo
 import me.voltual.vb.data.UpdateSettingsDataStore
 import me.voltual.vb.data.UserAgreementDataStore
 import me.voltual.vb.core.utils.UpdateCheckResult
 import me.voltual.vb.core.utils.UpdateChecker
+
+// 项目通用 UI 组件、主题与动画 (Core UI)
 import me.voltual.vb.core.ui.theme.*
 import me.voltual.vb.core.ui.theme.ThemeCustomizeScreen
 import me.voltual.vb.core.ui.components.UserAgreementDialog
@@ -70,6 +87,7 @@ fun PyrolysisApp(
         val snackbarHostState = remember { SnackbarHostState() }
 
         val userAccepted by agreementDataStore.isUserAgreementAccepted.collectAsState(initial = true)
+        val xiaoquAccepted by agreementDataStore.isXiaoquAccepted.collectAsState(initial = true)
 
         var isAgreementDataLoaded by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
@@ -77,7 +95,7 @@ fun PyrolysisApp(
             isAgreementDataLoaded = true
         }
 
-        val showAgreementDialog = isAgreementDataLoaded && !(userAccepted)
+        val showAgreementDialog = isAgreementDataLoaded && !(userAccepted && xiaoquAccepted)
 
         BBQTheme() {
             MainScreenContent(
@@ -91,7 +109,7 @@ fun PyrolysisApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreenContent(
     navigationState: NavigationState,
@@ -102,6 +120,7 @@ fun MainScreenContent(
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val themeStore: ThemeColorDataStore = koinInject()
 
     val currentRoute = navigationState.currentRoute
     val currentTopLevelRoute = navigationState.topLevelRoute
@@ -112,106 +131,83 @@ fun MainScreenContent(
 
     val topAppBarController = LocalTopAppBarController.current
 
-    // Adaptive感知：使用最新的 currentWindowAdaptiveInfoV2，默认支持 Large 和 XLarge 宽度断点
-    val adaptiveInfo = currentWindowAdaptiveInfoV2()
-    val isExpandedScreen = adaptiveInfo.windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val useDarkTheme = ThemeManager.isAppDarkTheme
+    val lightBgUri by themeStore.drawerHeaderLightBackgroundUriFlow.collectAsState(initial = null)
+    val darkBgUri by themeStore.drawerHeaderDarkBackgroundUriFlow.collectAsState(initial = null)
+    val drawerHeaderBackgroundUri = if (useDarkTheme) darkBgUri else lightBgUri
 
-    // 抽离统一的侧边栏战术内容
-    val innerDrawerContent = @Composable {
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(300.dp)
-                .roundScreenPadding()
-                .background(MaterialTheme.colorScheme.surface) 
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                )
-        ) {                    
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Text(
-                    text = "VECTOR // TERMINAL",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
-                        letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified
-                    ),
-                    color = MaterialTheme.colorScheme.primary
-                )
+    val isLoggedIn = remember { mutableStateOf(false) }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            Box(modifier = Modifier.width(360.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .roundScreenPadding()
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    DrawerHeader(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        backgroundUri = drawerHeaderBackgroundUri
+                    )
+                    NavigationDrawerItems(
+                        navigator = navigator,
+                        currentTopLevelRoute = currentTopLevelRoute,
+                        drawerState = drawerState,
+                        scope = scope
+                    )
+                }
             }
-            
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-            NavigationDrawerItems(
-                navigator = navigator,
-                currentTopLevelRoute = currentTopLevelRoute,
-                drawerState = if (isExpandedScreen) null else drawerState,
-                scope = scope
-            )
-        }
-    }
-
-    // 抽离统一的右侧视窗
-    val scaffoldContent = @Composable {
+        },
+        gesturesEnabled = true,
+        modifier = Modifier.fillMaxSize()
+    ) {
         Scaffold(
             topBar = {
-                Column {
-                    TopAppBar(
-                        title = {
-                            Text(
-                                text = topAppBarController.customTitle ?: getTitleForDestination(currentRoute),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                                )
-                            )
-                        },
-                        navigationIcon = {
-                            if (showBackButton) {
-                                IconButton(onClick = { navigator.goBack() }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "返回",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            } else if (!isExpandedScreen) {
-                                // 仅在紧凑屏幕（手机）下显示用于唤出侧边栏的汉堡菜单
-                                IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = "打开菜单",
-                                        tint = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        },
-                        actions = {
-                            topAppBarController.actions.forEach { action ->
-                                IconButton(onClick = action.onClick) {
-                                    action.icon(action.tint?.invoke() ?: MaterialTheme.colorScheme.onSurface)
-                                }
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            titleContentColor = MaterialTheme.colorScheme.onSurface
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = topAppBarController.customTitle ?: getTitleForDestination(currentRoute),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
-                    )                    
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), thickness = 1.dp)
-                }
+                    },
+                    navigationIcon = {
+                        if (showBackButton) {
+                            IconButton(onClick = { navigator.goBack() }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "返回",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        } else {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "打开菜单",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        // Actions can be added here
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                )
             },
             snackbarHost = { BBQSnackbarHost(hostState = snackbarHostState) },
             content = { innerPadding ->
                 val contentPadding = innerPadding
+                
 
                 val currentBackStack = navigationState.backStacks[currentTopLevelRoute]
                     ?: navigationState.backStacks[navigationState.startRoute]!!
@@ -243,61 +239,15 @@ fun MainScreenContent(
             }
         )
     }
-
-    // 根据自适应阈值分发给符合 M3 规范的不同 Drawer 容器
-    if (isExpandedScreen) {
-        PermanentNavigationDrawer(
-            drawerContent = {
-                // 使用官方 Sheet 包裹，但将色彩重置为透明，以保留战术边框风格
-                PermanentDrawerSheet(
-                    drawerContainerColor = Color.Transparent,
-                    drawerShape = AppShapes.small,
-                    drawerTonalElevation = 0.dp
-                ) {
-                    innerDrawerContent()
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            scaffoldContent()
-        }
-    } else {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            drawerContent = { 
-                ModalDrawerSheet(
-                    drawerContainerColor = Color.Transparent,
-                    drawerShape = AppShapes.small,
-                    drawerTonalElevation = 0.dp
-                ) {
-                    innerDrawerContent()
-                }
-            },
-            gesturesEnabled = true,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            scaffoldContent()
-        }
-    }
 }
 
 @Composable
 fun getTitleForDestination(route: NavKey?): String {
     return when (route) {
-        Home -> "主页 SYSTEM"
-        ThemeCustomize -> "主题定制 THEME"
-        UpdateSettings -> "更新设置 UPDATE"
-        is TerminalExec -> "终端 EXEC"
-        FtpSettings -> "世界中转 FTP"
-        LogViewer -> "日志 LOG" 
-        CacheSettings -> "缓存设置 CACHE" 
-        Export -> "导出 EXPORT" 
-        ChunkerSettings -> "转换设置 CHUNKER"
-        PackConverterDest -> "材质包转换 PACK"
-        DecoderDest -> "存档还原 DECODER"
-        is MapPreviewDest -> "地图预览 MAP"
-        is StitchDest -> "存档缝合 STITCH"
-        else -> "SYSTEM // $route"
+        Home -> "主页"
+        ThemeCustomize -> "主题定制"
+        UpdateSettings -> "更新设置"
+        else -> "在~ $route ~里~哦"
     }
 }
 
