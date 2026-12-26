@@ -41,6 +41,11 @@ android {
         multiDexEnabled = true
         buildConfigField("String", "LICENSE", "\"AGPLv3\"")
     }
+    
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1  
+        }
 
     androidResources {
         localeFilters += "zh"
