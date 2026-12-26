@@ -26,7 +26,7 @@ ftpserver = "1.2.1"
 minaCore = "2.2.5"
 pyrolysis-agp = "9.2.1"
 kotlin = "2.3.21"
-pyrolysis-compose-bom = "2026.05.00"
+pyrolysis-compose-bom = "2026.12.00"
 compose-multiplatform = "1.12.0-alpha01"
 
 # --- 功能库基础 ---
