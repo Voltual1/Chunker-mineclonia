@@ -134,7 +134,6 @@ fun MainScreenContent(
     val useDarkTheme = ThemeManager.isAppDarkTheme
     val lightBgUri by themeStore.drawerHeaderLightBackgroundUriFlow.collectAsState(initial = null)
     val darkBgUri by themeStore.drawerHeaderDarkBackgroundUriFlow.collectAsState(initial = null)
-    val drawerHeaderBackgroundUri = if (useDarkTheme) darkBgUri else lightBgUri
 
     val isLoggedIn = remember { mutableStateOf(false) }
 
@@ -151,8 +150,7 @@ fun MainScreenContent(
                     DrawerHeader(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp),
-                        backgroundUri = drawerHeaderBackgroundUri
+                            .height(180.dp)
                     )
                     NavigationDrawerItems(
                         navigator = navigator,
