@@ -77,6 +77,16 @@ class JobOrchestrator(
         )
     }
 
+    suspend fun enqueueStitchWorld(params: StitchWorldParams): String {
+        return enqueueHeavyJob(
+            workerClass = StitchRemoteWorker::class.java,
+            type = JobType.STITCH_WORLD,
+            inputArtifactIds = listOf(params.sourceArtifactId, params.destArtifactId),
+            outputArtifactId = null,
+            paramsJson = json.encodeToString(params)
+        )
+    }
+
     suspend fun enqueueHeavyJob(
         workerClass: Class<out RemoteCoroutineWorker>,
         type: JobType,
