@@ -56,6 +56,16 @@ class JobOrchestrator(
         )
     }
 
+    suspend fun enqueueMapPreview(params: MapPreviewParams): String {
+        return enqueueHeavyJob(
+            workerClass = MapPreviewRemoteWorker::class.java,
+            type = JobType.BUILD_PREVIEW,
+            inputArtifactIds = listOf(params.sourceArtifactId),
+            outputArtifactId = null,
+            paramsJson = json.encodeToString(params)
+        )
+    }
+
     suspend fun enqueueHeavyJob(
         workerClass: Class<out RemoteCoroutineWorker>,
         type: JobType,
