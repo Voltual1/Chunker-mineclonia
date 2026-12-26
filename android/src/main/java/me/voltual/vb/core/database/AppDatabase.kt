@@ -9,34 +9,49 @@
 package me.voltual.vb.core.database
 
 import android.content.Context
-import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.Room
 import androidx.room3.RoomDatabase
-import androidx.room3.RoomDatabaseConstructor
-import me.voltual.vb.core.database.dao.*
-import me.voltual.vb.core.database.entity.*
-import me.voltual.vb.core.database.repository.*
+import me.voltual.vb.core.database.dao.ArtifactDao
+import me.voltual.vb.core.database.dao.ArtifactLeaseDao
+import me.voltual.vb.core.database.dao.JobDao
+import me.voltual.vb.core.database.dao.LogDao
+import me.voltual.vb.core.database.entity.ArtifactEntity
+import me.voltual.vb.core.database.entity.ArtifactLeaseEntity
+import me.voltual.vb.core.database.entity.JobEntity
+import me.voltual.vb.core.database.entity.LogEntry
 
-@Database(entities = [LogEntry::class], version = 1, exportSchema = false)
+@Database(
+    entities = [
+        LogEntry::class,
+        ArtifactEntity::class,
+        JobEntity::class,
+        ArtifactLeaseEntity::class
+    ],
+    version = 1,
+    exportSchema = false
+)
 abstract class AppDatabase : RoomDatabase() {
-  abstract fun logDao(): LogDao
+    abstract fun logDao(): LogDao
+    abstract fun artifactDao(): ArtifactDao
+    abstract fun jobDao(): JobDao
+    abstract fun artifactLeaseDao(): ArtifactLeaseDao
 
-  companion object {
-    @Volatile private var INSTANCE: AppDatabase? = null
+    companion object {
+        @Volatile private var INSTANCE: AppDatabase? = null
 
-    fun getDatabase(context: Context): AppDatabase {
-      return INSTANCE
-        ?: synchronized(this) {
-          val instance =
-            Room.databaseBuilder<AppDatabase>(
-                context = context.applicationContext,
-                name = "app_database",
-              )
-              .build()
-          INSTANCE = instance
-          instance
+        fun getDatabase(context: Context): AppDatabase {
+            return INSTANCE
+                ?: synchronized(this) {
+                    val instance =
+                        Room.databaseBuilder<AppDatabase>(
+                            context = context.applicationContext,
+                            name = "app_database"
+                        )
+                            .build()
+                    INSTANCE = instance
+                    instance
+                }
         }
     }
-  }
 }

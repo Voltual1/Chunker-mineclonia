@@ -8,17 +8,18 @@
 // 如果没有，请查阅 <http://www.gnu.org/licenses/>.
 package me.voltual.vb
 
-import me.voltual.vb.core.database.*
-import me.voltual.vb.core.database.dao.*
-import me.voltual.vb.data.*
-import me.voltual.vb.ui.settings.update.*
-import org.koin.android.ext.koin.androidApplication
+import me.voltual.vb.core.database.AppDatabase
+import me.voltual.vb.core.database.repository.LogRepository
+import me.voltual.vb.core.ui.theme.ThemeColorDataStore
+import me.voltual.vb.core.workspace.WorkspaceManager
+import me.voltual.vb.data.DrawerMenuDataStore
+import me.voltual.vb.data.UpdateSettingsDataStore
+import me.voltual.vb.data.UserAgreementDataStore
+import me.voltual.vb.ui.settings.update.UpdateSettingsViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
-import me.voltual.vb.core.database.repository.*
-import org.koin.dsl.module
-import me.voltual.vb.core.ui.theme.*
 import org.koin.core.qualifier.named
+import org.koin.dsl.module
 
 val USER_AGREEMENT_STORE_QUALIFIER = named("user_agreement_store")
 val UPDATE_SETTINGS_STORE_QUALIFIER = named("update_settings_store")
@@ -26,13 +27,19 @@ val DRAWER_MENU_STORE_QUALIFIER = named("drawer_menu_store")
 val THEME_SETTINGS_STORE_QUALIFIER = named("theme_settings_store")
 
 val appModule = module {
-      viewModel { UpdateSettingsViewModel(get()) }
-  single { BBQApplication.instance.database }
-  single { get<AppDatabase>().logDao() }
-      single { LogRepository(get()) }
-      
-          single { UserAgreementDataStore(get(USER_AGREEMENT_STORE_QUALIFIER)) }
-              single { UpdateSettingsDataStore(get(UPDATE_SETTINGS_STORE_QUALIFIER)) }
-                  single { ThemeColorDataStore(get(THEME_SETTINGS_STORE_QUALIFIER)) }
-        single { DrawerMenuDataStore(get(DRAWER_MENU_STORE_QUALIFIER)) }
+    viewModel { UpdateSettingsViewModel(get()) }
+
+    single { BBQApplication.instance.database }
+    single { get<AppDatabase>().logDao() }
+    single { get<AppDatabase>().artifactDao() }
+    single { get<AppDatabase>().jobDao() }
+    single { get<AppDatabase>().artifactLeaseDao() }
+
+    single { LogRepository(get()) }
+    single { WorkspaceManager(androidContext(), get(), get()) }
+
+    single { UserAgreementDataStore(get(USER_AGREEMENT_STORE_QUALIFIER)) }
+    single { UpdateSettingsDataStore(get(UPDATE_SETTINGS_STORE_QUALIFIER)) }
+    single { ThemeColorDataStore(get(THEME_SETTINGS_STORE_QUALIFIER)) }
+    single { DrawerMenuDataStore(get(DRAWER_MENU_STORE_QUALIFIER)) }
 }
