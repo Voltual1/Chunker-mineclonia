@@ -46,6 +46,7 @@ android {
         version = release(37) {
             minorApiLevel = 1  
         }
+    }    
 
     androidResources {
         localeFilters += "zh"
